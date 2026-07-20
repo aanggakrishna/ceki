@@ -1,0 +1,1 @@
+{"root":["./src/app.tsx","./src/main.tsx","./src/vite-env.d.ts","./src/components/cardview.tsx","./src/components/flyingcard.tsx","./src/components/gametable.tsx","./src/components/hand.tsx","./src/hooks/useforcelandscape.ts","./src/hooks/useofflinegame.ts","./src/hooks/useonlinegame.ts"],"version":"5.9.3"}
