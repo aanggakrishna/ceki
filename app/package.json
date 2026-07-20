@@ -1,0 +1,24 @@
+{
+  "name": "ceki-game",
+  "private": true,
+  "version": "1.0.0",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "postinstall": "node scripts/copy-assets.mjs",
+    "dev": "node scripts/copy-assets.mjs && concurrently -n server,client -c blue,green \"npm run dev -w @ceki/server\" \"npm run dev -w @ceki/client\"",
+    "build": "node scripts/copy-assets.mjs && npm run build -w @ceki/shared && npm run build -w @ceki/client && npm run build -w @ceki/server",
+    "test": "npm run test -w @ceki/shared",
+    "start": "npm run start -w @ceki/server",
+    "copy-assets": "node scripts/copy-assets.mjs"
+  },
+  "workspaces": [
+    "shared",
+    "server",
+    "client"
+  ],
+  "devDependencies": {
+    "concurrently": "^9.1.2"
+  }
+}

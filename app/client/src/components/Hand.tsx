@@ -1,0 +1,121 @@
+import {
+  SortableContext,
+  arrayMove,
+  horizontalListSortingStrategy,
+  useSortable,
+} from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
+import type { CardInstance } from "@ceki/shared";
+import { CardView } from "./CardView";
+
+function SortableCard({
+  card,
+  selected,
+  onSelect,
+  showDiscardHint,
+}: {
+  card: CardInstance;
+  selected: boolean;
+  onSelect: (id: string) => void;
+  showDiscardHint?: boolean;
+}) {
+  const {
+    attributes,
+    listeners,
+    setNodeRef,
+    transform,
+    transition,
+    isDragging,
+  } = useSortable({ id: card.instanceId });
+
+  const style: React.CSSProperties = {
+    transform: CSS.Transform.toString(transform),
+    transition,
+    zIndex: isDragging ? 30 : selected ? 5 : undefined,
+  };
+
+  return (
+    <div
+      ref={setNodeRef}
+      style={style}
+      className={`hand-card-wrap ${selected ? "is-selected" : ""}`}
+      {...attributes}
+      {...listeners}
+    >
+      <CardView
+        card={card}
+        selected={selected}
+        className={isDragging ? "dragging" : ""}
+        onClick={() => onSelect(card.instanceId)}
+      />
+      {selected && showDiscardHint && (
+        <span className="card-drag-hint">Seret ke buangan</span>
+      )}
+    </div>
+  );
+}
+
+interface Props {
+  cards: CardInstance[];
+  selectedId: string | null;
+  onSelect: (id: string | null) => void;
+  /** Called when local reorder happens (parent DnD may also call) */
+  handRef?: React.RefObject<HTMLDivElement | null>;
+  canDiscard?: boolean;
+  onDiscardSelected?: () => void;
+  ids: string[];
+}
+
+export function Hand({
+  cards,
+  selectedId,
+  onSelect,
+  handRef,
+  canDiscard,
+  onDiscardSelected,
+  ids,
+}: Props) {
+  return (
+    <div className="hand-area" ref={handRef as React.RefObject<HTMLDivElement>}>
+      <div className="hand-toolbar">
+        <h3>Anda ({cards.length})</h3>
+        <p className="hint hand-hint hide-compact">
+          Drag urut · tap pilih · seret ke buangan
+        </p>
+        {canDiscard && selectedId && (
+          <button
+            type="button"
+            className="danger discard-selected-btn"
+            onClick={onDiscardSelected}
+          >
+            Buang
+          </button>
+        )}
+      </div>
+      <SortableContext items={ids} strategy={horizontalListSortingStrategy}>
+        <div className="hand">
+          {cards.map((card) => (
+            <SortableCard
+              key={card.instanceId}
+              card={card}
+              selected={selectedId === card.instanceId}
+              showDiscardHint={false}
+              onSelect={(id) => onSelect(selectedId === id ? null : id)}
+            />
+          ))}
+        </div>
+      </SortableContext>
+    </div>
+  );
+}
+
+export function reorderCards(
+  cards: CardInstance[],
+  activeId: string,
+  overId: string
+): CardInstance[] | null {
+  const oldIndex = cards.findIndex((c) => c.instanceId === activeId);
+  const newIndex = cards.findIndex((c) => c.instanceId === overId);
+  if (oldIndex < 0 || newIndex < 0 || oldIndex === newIndex) return null;
+  return arrayMove(cards, oldIndex, newIndex);
+}

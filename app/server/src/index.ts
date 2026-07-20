@@ -1,0 +1,446 @@
+import { createServer } from "node:http";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import express from "express";
+import cors from "cors";
+import { Server } from "socket.io";
+import {
+  addPlayer,
+  applyAction,
+  autoPlayIdleTurn,
+  createLobbyState,
+  removePlayer,
+  startGame,
+  toPrivateView,
+  toPublicState,
+  type FullGameState,
+  type PublicRoomInfo,
+  type RoomVisibility,
+} from "@ceki/shared";
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const PORT = Number(process.env.PORT ?? 3001);
+const LOBBY_CHANNEL = "lobby";
+
+interface Room {
+  code: string;
+  state: FullGameState;
+  /** socketId -> playerId */
+  sockets: Map<string, string>;
+  turnTimer: ReturnType<typeof setTimeout> | null;
+  /** Seat index when timer was armed — ignore stale firings */
+  timerSeat: number | null;
+  timerPhase: string | null;
+}
+
+const rooms = new Map<string, Room>();
+
+function makeCode(): string {
+  const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  let code = "";
+  for (let i = 0; i < 4; i++) {
+    code += alphabet[Math.floor(Math.random() * alphabet.length)];
+  }
+  if (rooms.has(code)) return makeCode();
+  return code;
+}
+
+function listPublicRooms(): PublicRoomInfo[] {
+  const list: PublicRoomInfo[] = [];
+  for (const room of rooms.values()) {
+    const { state } = room;
+    if (state.visibility !== "public") continue;
+    if (state.phase !== "waiting") continue;
+    if (state.players.length >= state.maxPlayers) continue;
+
+    const owner =
+      state.players.find((p) => p.id === state.ownerId) ?? state.players[0];
+    list.push({
+      code: room.code,
+      roomName: state.roomName || owner?.name || room.code,
+      ownerName: owner?.name ?? "—",
+      playerCount: state.players.length,
+      maxPlayers: state.maxPlayers,
+      phase: state.phase,
+    });
+  }
+  list.sort((a, b) => b.playerCount - a.playerCount);
+  return list;
+}
+
+function broadcastLobby(io: Server): void {
+  io.to(LOBBY_CHANNEL).emit("lobby:rooms", listPublicRooms());
+}
+
+function emitRoom(io: Server, room: Room): void {
+  const publicState = toPublicState(room.state);
+  for (const [socketId, playerId] of room.sockets) {
+    const privateView = toPrivateView(room.state, playerId);
+    io.to(socketId).emit("game:sync", {
+      public: publicState,
+      private: privateView,
+      playerId,
+    });
+  }
+}
+
+function clearTurnTimer(room: Room): void {
+  if (room.turnTimer != null) {
+    clearTimeout(room.turnTimer);
+    room.turnTimer = null;
+  }
+  room.timerSeat = null;
+  room.timerPhase = null;
+}
+
+function armTurnTimer(io: Server, room: Room): void {
+  clearTurnTimer(room);
+  const { state } = room;
+  if (
+    state.phase !== "turn_choose_source" &&
+    state.phase !== "turn_must_discard"
+  ) {
+    return;
+  }
+  const deadline = state.turnDeadlineAt ?? Date.now() + 20_000;
+  const delay = Math.max(50, deadline - Date.now());
+  room.timerSeat = state.currentSeat;
+  room.timerPhase = state.phase;
+
+  room.turnTimer = setTimeout(() => {
+    onTurnTimeout(io, room);
+  }, delay);
+}
+
+function onTurnTimeout(io: Server, room: Room): void {
+  const { state } = room;
+  // Stale timer?
+  if (
+    room.timerSeat !== state.currentSeat ||
+    (room.timerPhase !== state.phase &&
+      // After partial auto we re-arm; allow phase change only if same seat still idle past deadline
+      state.phase !== "turn_choose_source" &&
+      state.phase !== "turn_must_discard")
+  ) {
+    return;
+  }
+  if (
+    state.phase !== "turn_choose_source" &&
+    state.phase !== "turn_must_discard"
+  ) {
+    return;
+  }
+  // Extra safety: only fire if deadline passed
+  if (state.turnDeadlineAt != null && Date.now() < state.turnDeadlineAt - 30) {
+    armTurnTimer(io, room);
+    return;
+  }
+
+  const result = autoPlayIdleTurn(state);
+  if (!result.ok) {
+    console.warn(`[room ${room.code}] auto-play failed:`, result.error);
+    return;
+  }
+  room.state = result.state;
+  emitRoom(io, room);
+  if (room.state.phase === "ended") {
+    clearTurnTimer(room);
+    broadcastLobby(io);
+    return;
+  }
+  armTurnTimer(io, room);
+}
+
+function afterGameMutation(io: Server, room: Room): void {
+  emitRoom(io, room);
+  armTurnTimer(io, room);
+}
+
+const app = express();
+app.use(cors());
+app.get("/health", (_req, res) => res.json({ ok: true }));
+app.get("/api/rooms", (_req, res) => {
+  res.json({ rooms: listPublicRooms() });
+});
+
+const clientDist = join(__dirname, "../../client/dist");
+app.use(express.static(clientDist));
+app.get("*", (req, res, next) => {
+  if (req.path.startsWith("/socket.io") || req.path.startsWith("/api")) {
+    return next();
+  }
+  res.sendFile(join(clientDist, "index.html"), (err) => {
+    if (err) next();
+  });
+});
+
+const httpServer = createServer(app);
+const io = new Server(httpServer, {
+  cors: { origin: "*" },
+});
+
+io.on("connection", (socket) => {
+  socket.join(LOBBY_CHANNEL);
+  socket.emit("lobby:rooms", listPublicRooms());
+
+  socket.on("lobby:list", (ack?: (r: unknown) => void) => {
+    const roomsList = listPublicRooms();
+    ack?.({ ok: true, rooms: roomsList });
+    socket.emit("lobby:rooms", roomsList);
+  });
+
+  socket.on(
+    "room:create",
+    (
+      payload: {
+        name: string;
+        maxPlayers?: number;
+        visibility?: RoomVisibility;
+        roomName?: string;
+      },
+      ack?: (r: unknown) => void
+    ) => {
+      const name = (payload.name || "Player").slice(0, 20);
+      const visibility: RoomVisibility =
+        payload.visibility === "public" ? "public" : "private";
+      const roomName = (payload.roomName || name).slice(0, 32);
+      const code = makeCode();
+      const playerId = socket.id;
+      const state = createLobbyState({
+        ownerId: playerId,
+        ownerName: name,
+        maxPlayers: Math.min(5, Math.max(2, payload.maxPlayers ?? 5)),
+        roomCode: code,
+        roomName,
+        visibility,
+      });
+      const room: Room = {
+        code,
+        state,
+        sockets: new Map([[socket.id, playerId]]),
+        turnTimer: null,
+        timerSeat: null,
+        timerPhase: null,
+      };
+      rooms.set(code, room);
+      socket.leave(LOBBY_CHANNEL);
+      socket.join(code);
+      ack?.({
+        ok: true,
+        code,
+        playerId,
+        public: toPublicState(state),
+        private: toPrivateView(state, playerId),
+      });
+      emitRoom(io, room);
+      broadcastLobby(io);
+    }
+  );
+
+  socket.on(
+    "room:join",
+    (
+      payload: { code: string; name: string },
+      ack?: (r: unknown) => void
+    ) => {
+      const code = (payload.code || "").toUpperCase().trim();
+      const room = rooms.get(code);
+      if (!room) {
+        ack?.({ ok: false, error: "Room not found" });
+        return;
+      }
+      if (room.state.phase !== "waiting") {
+        ack?.({ ok: false, error: "Game already started" });
+        return;
+      }
+      const name = (payload.name || "Player").slice(0, 20);
+      const playerId = socket.id;
+      const added = addPlayer(room.state, { id: playerId, name, kind: "human" });
+      if (!added.ok) {
+        ack?.({ ok: false, error: added.error });
+        return;
+      }
+      room.state = added.state;
+      room.sockets.set(socket.id, playerId);
+      socket.leave(LOBBY_CHANNEL);
+      socket.join(code);
+      ack?.({
+        ok: true,
+        code,
+        playerId,
+        public: toPublicState(room.state),
+        private: toPrivateView(room.state, playerId),
+      });
+      emitRoom(io, room);
+      broadcastLobby(io);
+    }
+  );
+
+  socket.on("room:start", (_payload, ack?: (r: unknown) => void) => {
+    const room = findRoomBySocket(socket.id);
+    if (!room) {
+      ack?.({ ok: false, error: "Not in a room" });
+      return;
+    }
+    const playerId = room.sockets.get(socket.id);
+    if (playerId !== room.state.ownerId) {
+      ack?.({ ok: false, error: "Only owner can start" });
+      return;
+    }
+    const result = startGame(room.state);
+    if (!result.ok) {
+      ack?.({ ok: false, error: result.error });
+      return;
+    }
+    room.state = result.state;
+    ack?.({ ok: true });
+    afterGameMutation(io, room);
+    broadcastLobby(io);
+  });
+
+  socket.on(
+    "game:draw",
+    (
+      payload: { source: "stock" | "discard" },
+      ack?: (r: unknown) => void
+    ) => {
+      const room = findRoomBySocket(socket.id);
+      if (!room) {
+        ack?.({ ok: false, error: "Not in a room" });
+        return;
+      }
+      const playerId = room.sockets.get(socket.id)!;
+      const result = applyAction(room.state, {
+        type: "DRAW",
+        source: payload.source,
+        playerId,
+      });
+      if (!result.ok) {
+        ack?.({ ok: false, error: result.error });
+        return;
+      }
+      room.state = result.state;
+      ack?.({ ok: true });
+      afterGameMutation(io, room);
+    }
+  );
+
+  socket.on(
+    "game:discard",
+    (payload: { instanceId: string }, ack?: (r: unknown) => void) => {
+      const room = findRoomBySocket(socket.id);
+      if (!room) {
+        ack?.({ ok: false, error: "Not in a room" });
+        return;
+      }
+      const playerId = room.sockets.get(socket.id)!;
+      const result = applyAction(room.state, {
+        type: "DISCARD",
+        instanceId: payload.instanceId,
+        playerId,
+      });
+      if (!result.ok) {
+        ack?.({ ok: false, error: result.error });
+        return;
+      }
+      room.state = result.state;
+      ack?.({ ok: true });
+      afterGameMutation(io, room);
+    }
+  );
+
+  socket.on("game:declareWin", (_p, ack?: (r: unknown) => void) => {
+    const room = findRoomBySocket(socket.id);
+    if (!room) {
+      ack?.({ ok: false, error: "Not in a room" });
+      return;
+    }
+    const playerId = room.sockets.get(socket.id)!;
+    const result = applyAction(room.state, {
+      type: "DECLARE_WIN",
+      playerId,
+    });
+    if (!result.ok) {
+      ack?.({ ok: false, error: result.error });
+      return;
+    }
+    room.state = result.state;
+    ack?.({ ok: true });
+    clearTurnTimer(room);
+    emitRoom(io, room);
+  });
+
+  socket.on(
+    "hand:reorder",
+    (payload: { order: string[] }, ack?: (r: unknown) => void) => {
+      const room = findRoomBySocket(socket.id);
+      if (!room) {
+        ack?.({ ok: false, error: "Not in a room" });
+        return;
+      }
+      const playerId = room.sockets.get(socket.id)!;
+      const result = applyAction(room.state, {
+        type: "REORDER_HAND",
+        order: payload.order,
+        playerId,
+      });
+      if (!result.ok) {
+        ack?.({ ok: false, error: result.error });
+        return;
+      }
+      room.state = result.state;
+      ack?.({ ok: true });
+      // Reorder does not reset turn timer
+      const privateView = toPrivateView(room.state, playerId);
+      socket.emit("game:sync", {
+        public: toPublicState(room.state),
+        private: privateView,
+        playerId,
+      });
+    }
+  );
+
+  socket.on("room:leave", (ack?: (r: unknown) => void) => {
+    leaveCurrentRoom(socket, io);
+    socket.join(LOBBY_CHANNEL);
+    socket.emit("lobby:rooms", listPublicRooms());
+    ack?.({ ok: true });
+  });
+
+  socket.on("disconnect", () => {
+    leaveCurrentRoom(socket, io);
+  });
+});
+
+function leaveCurrentRoom(
+  socket: { id: string; leave: (r: string) => void },
+  io: Server
+): void {
+  const room = findRoomBySocket(socket.id);
+  if (!room) return;
+  const playerId = room.sockets.get(socket.id);
+  room.sockets.delete(socket.id);
+  socket.leave(room.code);
+  if (playerId) {
+    room.state = removePlayer(room.state, playerId).state;
+  }
+  if (room.sockets.size === 0) {
+    clearTurnTimer(room);
+    rooms.delete(room.code);
+  } else {
+    // If game in progress and current player left, timer will auto-play them
+    emitRoom(io, room);
+  }
+  broadcastLobby(io);
+}
+
+function findRoomBySocket(socketId: string): Room | undefined {
+  for (const room of rooms.values()) {
+    if (room.sockets.has(socketId)) return room;
+  }
+  return undefined;
+}
+
+httpServer.listen(PORT, "0.0.0.0", () => {
+  console.log(`Ceki server on http://0.0.0.0:${PORT}`);
+});

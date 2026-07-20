@@ -1,0 +1,654 @@
+{
+  "deckName": "ceki-bali",
+  "version": 2,
+  "sources": {
+    "wikimediaCategory": "https://commons.wikimedia.org/wiki/Category:Ceki_deck_from_2000s",
+    "reference": "https://en.wikipedia.org/wiki/Ceki",
+    "localBaliNames": {
+      "providedByUser": true,
+      "derivedFromScreenshots": true,
+      "capturedAt": "2026-04-25",
+      "notes": [
+        "Nama lokal Bali diambil dari screenshot TikTok yang diberikan pengguna.",
+        "Pemetaan rank 4 dan 5 disusun dari eliminasi urutan grup dan masih bisa disesuaikan jika ada referensi tambahan."
+      ]
+    }
+  },
+  "naming": {
+    "defaultDisplayLocale": "international",
+    "supportedLocales": ["international", "local_bali"],
+    "extensible": true
+  },
+  "cards": [
+    {
+      "id": "ban_1",
+      "suit": "ban",
+      "rank": 1,
+      "kind": "number",
+      "frameIndex": 1,
+      "combinationKey": "ban_1",
+      "names": {
+        "international": {
+          "primary": "Ban 1",
+          "aliases": ["ban1", "ban 1", "ban satu"]
+        },
+        "local_bali": {
+          "primary": "Cakra",
+          "aliases": []
+        },
+        "other": {}
+      },
+      "wikimediaFile": "2019 ban1.jpg",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:2019_ban1.jpg"
+    },
+    {
+      "id": "ban_2",
+      "suit": "ban",
+      "rank": 2,
+      "kind": "number",
+      "frameIndex": 2,
+      "combinationKey": "ban_2",
+      "names": {
+        "international": {
+          "primary": "Ban 2",
+          "aliases": ["ban2", "ban 2", "ban dua"]
+        },
+        "local_bali": {
+          "primary": "Bug Dua",
+          "aliases": []
+        },
+        "other": {}
+      },
+      "wikimediaFile": "2019 ban2.jpg",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:2019_ban2.jpg"
+    },
+    {
+      "id": "ban_3",
+      "suit": "ban",
+      "rank": 3,
+      "kind": "number",
+      "frameIndex": 3,
+      "combinationKey": "ban_3",
+      "names": {
+        "international": {
+          "primary": "Ban 3",
+          "aliases": ["ban3", "ban 3", "ban tiga"]
+        },
+        "local_bali": {
+          "primary": "Bug Telu",
+          "aliases": []
+        },
+        "other": {}
+      },
+      "wikimediaFile": "2019 ban3.jpg",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:2019_ban3.jpg"
+    },
+    {
+      "id": "ban_4",
+      "suit": "ban",
+      "rank": 4,
+      "kind": "number",
+      "frameIndex": 4,
+      "combinationKey": "ban_4",
+      "names": {
+        "international": {
+          "primary": "Ban 4",
+          "aliases": ["ban4", "ban 4", "ban empat"]
+        },
+        "local_bali": {
+          "primary": "Bug Belah",
+          "aliases": []
+        },
+        "other": {}
+      },
+      "wikimediaFile": "2019 ban4.jpg",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:2019_ban4.jpg"
+    },
+    {
+      "id": "ban_5",
+      "suit": "ban",
+      "rank": 5,
+      "kind": "number",
+      "frameIndex": 5,
+      "combinationKey": "ban_5",
+      "names": {
+        "international": {
+          "primary": "Ban 5",
+          "aliases": ["ban5", "ban 5", "ban lima"]
+        },
+        "local_bali": {
+          "primary": "Pau",
+          "aliases": []
+        },
+        "other": {}
+      },
+      "wikimediaFile": "2019 ban5.jpg",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:2019_ban5.jpg"
+    },
+    {
+      "id": "ban_6",
+      "suit": "ban",
+      "rank": 6,
+      "kind": "number",
+      "frameIndex": 6,
+      "combinationKey": "ban_6",
+      "names": {
+        "international": {
+          "primary": "Ban 6",
+          "aliases": ["ban6", "ban 6", "ban enam"]
+        },
+        "local_bali": {
+          "primary": "Pis Nem",
+          "aliases": []
+        },
+        "other": {}
+      },
+      "wikimediaFile": "2019 ban6.jpg",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:2019_ban6.jpg"
+    },
+    {
+      "id": "ban_7",
+      "suit": "ban",
+      "rank": 7,
+      "kind": "number",
+      "frameIndex": 7,
+      "combinationKey": "ban_7",
+      "names": {
+        "international": {
+          "primary": "Ban 7",
+          "aliases": ["ban7", "ban 7", "ban tujuh"]
+        },
+        "local_bali": {
+          "primary": "Pis Tu",
+          "aliases": ["Pis Pitu"]
+        },
+        "other": {}
+      },
+      "wikimediaFile": "2019 ban7.jpg",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:2019_ban7.jpg"
+    },
+    {
+      "id": "ban_8",
+      "suit": "ban",
+      "rank": 8,
+      "kind": "number",
+      "frameIndex": 8,
+      "combinationKey": "ban_8",
+      "names": {
+        "international": {
+          "primary": "Ban 8",
+          "aliases": ["ban8", "ban 8", "ban delapan"]
+        },
+        "local_bali": {
+          "primary": "Pis Tus",
+          "aliases": ["Pis Kutus"]
+        },
+        "other": {}
+      },
+      "wikimediaFile": "2019 ban8.jpg",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:2019_ban8.jpg"
+    },
+    {
+      "id": "ban_9",
+      "suit": "ban",
+      "rank": 9,
+      "kind": "number",
+      "frameIndex": 9,
+      "combinationKey": "ban_9",
+      "names": {
+        "international": {
+          "primary": "Ban 9",
+          "aliases": ["ban9", "ban 9", "ban sembilan"]
+        },
+        "local_bali": {
+          "primary": "Sanga",
+          "aliases": []
+        },
+        "other": {}
+      },
+      "wikimediaFile": "2019 ban9.jpg",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:2019_ban9.jpg"
+    },
+    {
+      "id": "sok_1",
+      "suit": "sok",
+      "rank": 1,
+      "kind": "number",
+      "frameIndex": 1,
+      "combinationKey": "sok_1",
+      "names": {
+        "international": {
+          "primary": "Sok 1",
+          "aliases": ["sok1", "sok 1", "sok satu"]
+        },
+        "local_bali": {
+          "primary": "Kunci",
+          "aliases": []
+        },
+        "other": {}
+      },
+      "wikimediaFile": "2019 sok1.jpg",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:2019_sok1.jpg"
+    },
+    {
+      "id": "sok_2",
+      "suit": "sok",
+      "rank": 2,
+      "kind": "number",
+      "frameIndex": 2,
+      "combinationKey": "sok_2",
+      "names": {
+        "international": {
+          "primary": "Sok 2",
+          "aliases": ["sok2", "sok 2", "sok dua"]
+        },
+        "local_bali": {
+          "primary": "Sengkek",
+          "aliases": []
+        },
+        "other": {}
+      },
+      "wikimediaFile": "2019 sok2.jpg",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:2019_sok2.jpg"
+    },
+    {
+      "id": "sok_3",
+      "suit": "sok",
+      "rank": 3,
+      "kind": "number",
+      "frameIndex": 3,
+      "combinationKey": "sok_3",
+      "names": {
+        "international": {
+          "primary": "Sok 3",
+          "aliases": ["sok3", "sok 3", "sok tiga"]
+        },
+        "local_bali": {
+          "primary": "Gunung",
+          "aliases": []
+        },
+        "other": {}
+      },
+      "wikimediaFile": "2019 sok3.jpg",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:2019_sok3.jpg"
+    },
+    {
+      "id": "sok_4",
+      "suit": "sok",
+      "rank": 4,
+      "kind": "number",
+      "frameIndex": 4,
+      "combinationKey": "sok_4",
+      "names": {
+        "international": {
+          "primary": "Sok 4",
+          "aliases": ["sok4", "sok 4", "sok empat"]
+        },
+        "local_bali": {
+          "primary": "Sangkap",
+          "aliases": []
+        },
+        "other": {}
+      },
+      "wikimediaFile": "2019 sok4.jpg",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:2019_sok4.jpg"
+    },
+    {
+      "id": "sok_5",
+      "suit": "sok",
+      "rank": 5,
+      "kind": "number",
+      "frameIndex": 5,
+      "combinationKey": "sok_5",
+      "names": {
+        "international": {
+          "primary": "Sok 5",
+          "aliases": ["sok5", "sok 5", "sok lima"]
+        },
+        "local_bali": {
+          "primary": "Sumpul",
+          "aliases": []
+        },
+        "other": {}
+      },
+      "wikimediaFile": "2019 sok5.jpg",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:2019_sok5.jpg"
+    },
+    {
+      "id": "sok_6",
+      "suit": "sok",
+      "rank": 6,
+      "kind": "number",
+      "frameIndex": 6,
+      "combinationKey": "sok_6",
+      "names": {
+        "international": {
+          "primary": "Sok 6",
+          "aliases": ["sok6", "sok 6", "sok enam"]
+        },
+        "local_bali": {
+          "primary": "Mer",
+          "aliases": []
+        },
+        "other": {}
+      },
+      "wikimediaFile": "2019 sok6.jpg",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:2019_sok6.jpg"
+    },
+    {
+      "id": "sok_7",
+      "suit": "sok",
+      "rank": 7,
+      "kind": "number",
+      "frameIndex": 7,
+      "combinationKey": "sok_7",
+      "names": {
+        "international": {
+          "primary": "Sok 7",
+          "aliases": ["sok7", "sok 7", "sok tujuh"]
+        },
+        "local_bali": {
+          "primary": "Merenying",
+          "aliases": []
+        },
+        "other": {}
+      },
+      "wikimediaFile": "2019 sok7.jpg",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:2019_sok7.jpg"
+    },
+    {
+      "id": "sok_8",
+      "suit": "sok",
+      "rank": 8,
+      "kind": "number",
+      "frameIndex": 8,
+      "combinationKey": "sok_8",
+      "names": {
+        "international": {
+          "primary": "Sok 8",
+          "aliases": ["sok8", "sok 8", "sok delapan"]
+        },
+        "local_bali": {
+          "primary": "Manis",
+          "aliases": []
+        },
+        "other": {}
+      },
+      "wikimediaFile": "2019 sok8.jpg",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:2019_sok8.jpg"
+    },
+    {
+      "id": "sok_9",
+      "suit": "sok",
+      "rank": 9,
+      "kind": "number",
+      "frameIndex": 9,
+      "combinationKey": "sok_9",
+      "names": {
+        "international": {
+          "primary": "Sok 9",
+          "aliases": ["sok9", "sok 9", "sok sembilan"]
+        },
+        "local_bali": {
+          "primary": "Gesar",
+          "aliases": []
+        },
+        "other": {}
+      },
+      "wikimediaFile": "2019 sok9.jpg",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:2019_sok9.jpg"
+    },
+    {
+      "id": "tong_1",
+      "suit": "tong",
+      "rank": 1,
+      "kind": "number",
+      "frameIndex": 1,
+      "combinationKey": "tong_1",
+      "names": {
+        "international": {
+          "primary": "Tong 1",
+          "aliases": ["tong1", "tong 1", "tong satu"]
+        },
+        "local_bali": {
+          "primary": "Raja",
+          "aliases": []
+        },
+        "other": {}
+      },
+      "wikimediaFile": "2019 tong1.jpg",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:2019_tong1.jpg"
+    },
+    {
+      "id": "tong_2",
+      "suit": "tong",
+      "rank": 2,
+      "kind": "number",
+      "frameIndex": 2,
+      "combinationKey": "tong_2",
+      "names": {
+        "international": {
+          "primary": "Tong 2",
+          "aliases": ["tong2", "tong 2", "tong dua"]
+        },
+        "local_bali": {
+          "primary": "Plik",
+          "aliases": []
+        },
+        "other": {}
+      },
+      "wikimediaFile": "2019 tong2.jpg",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:2019_tong2.jpg"
+    },
+    {
+      "id": "tong_3",
+      "suit": "tong",
+      "rank": 3,
+      "kind": "number",
+      "frameIndex": 3,
+      "combinationKey": "tong_3",
+      "names": {
+        "international": {
+          "primary": "Tong 3",
+          "aliases": ["tong3", "tong 3", "tong tiga"]
+        },
+        "local_bali": {
+          "primary": "Caling",
+          "aliases": []
+        },
+        "other": {}
+      },
+      "wikimediaFile": "2019 tong3.jpg",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:2019_tong3.jpg"
+    },
+    {
+      "id": "tong_4",
+      "suit": "tong",
+      "rank": 4,
+      "kind": "number",
+      "frameIndex": 4,
+      "combinationKey": "tong_4",
+      "names": {
+        "international": {
+          "primary": "Tong 4",
+          "aliases": ["tong4", "tong 4", "tong empat"]
+        },
+        "local_bali": {
+          "primary": "Gendot",
+          "aliases": []
+        },
+        "other": {}
+      },
+      "wikimediaFile": "2019 tong4.jpg",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:2019_tong4.jpg"
+    },
+    {
+      "id": "tong_5",
+      "suit": "tong",
+      "rank": 5,
+      "kind": "number",
+      "frameIndex": 5,
+      "combinationKey": "tong_5",
+      "names": {
+        "international": {
+          "primary": "Tong 5",
+          "aliases": ["tong5", "tong 5", "tong lima"]
+        },
+        "local_bali": {
+          "primary": "Bongkar",
+          "aliases": []
+        },
+        "other": {}
+      },
+      "wikimediaFile": "2019 tong5.jpg",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:2019_tong5.jpg"
+    },
+    {
+      "id": "tong_6",
+      "suit": "tong",
+      "rank": 6,
+      "kind": "number",
+      "frameIndex": 6,
+      "combinationKey": "tong_6",
+      "names": {
+        "international": {
+          "primary": "Tong 6",
+          "aliases": ["tong6", "tong 6", "tong enam"]
+        },
+        "local_bali": {
+          "primary": "Leteng",
+          "aliases": []
+        },
+        "other": {}
+      },
+      "wikimediaFile": "2019 tong6.jpg",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:2019_tong6.jpg"
+    },
+    {
+      "id": "tong_7",
+      "suit": "tong",
+      "rank": 7,
+      "kind": "number",
+      "frameIndex": 7,
+      "combinationKey": "tong_7",
+      "names": {
+        "international": {
+          "primary": "Tong 7",
+          "aliases": ["tong7", "tong 7", "tong tujuh"]
+        },
+        "local_bali": {
+          "primary": "Ringgit",
+          "aliases": []
+        },
+        "other": {}
+      },
+      "wikimediaFile": "2019 tong7.jpg",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:2019_tong7.jpg"
+    },
+    {
+      "id": "tong_8",
+      "suit": "tong",
+      "rank": 8,
+      "kind": "number",
+      "frameIndex": 8,
+      "combinationKey": "tong_8",
+      "names": {
+        "international": {
+          "primary": "Tong 8",
+          "aliases": ["tong8", "tong 8", "tong delapan"]
+        },
+        "local_bali": {
+          "primary": "Manak",
+          "aliases": []
+        },
+        "other": {}
+      },
+      "wikimediaFile": "2019 tong8.jpg",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:2019_tong8.jpg"
+    },
+    {
+      "id": "tong_9",
+      "suit": "tong",
+      "rank": 9,
+      "kind": "number",
+      "frameIndex": 9,
+      "combinationKey": "tong_9",
+      "names": {
+        "international": {
+          "primary": "Tong 9",
+          "aliases": ["tong9", "tong 9", "tong sembilan"]
+        },
+        "local_bali": {
+          "primary": "Kau",
+          "aliases": []
+        },
+        "other": {}
+      },
+      "wikimediaFile": "2019 tong9.jpg",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:2019_tong9.jpg"
+    },
+    {
+      "id": "old_thousand",
+      "suit": "honor",
+      "rank": null,
+      "kind": "honor",
+      "frameIndex": null,
+      "combinationKey": "old_thousand",
+      "names": {
+        "international": {
+          "primary": "Old Thousand",
+          "aliases": ["old thousand", "thousand", "oldthousand"]
+        },
+        "local_bali": {
+          "primary": "Likas",
+          "aliases": []
+        },
+        "other": {}
+      },
+      "wikimediaFile": "2019 old thousand.jpg",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:2019_old_thousand.jpg"
+    },
+    {
+      "id": "red_flower",
+      "suit": "honor",
+      "rank": null,
+      "kind": "honor",
+      "frameIndex": null,
+      "combinationKey": "red_flower",
+      "names": {
+        "international": {
+          "primary": "Red Flower",
+          "aliases": ["red flower", "redflower", "flower merah"]
+        },
+        "local_bali": {
+          "primary": "Lojor",
+          "aliases": []
+        },
+        "other": {}
+      },
+      "wikimediaFile": "2019 red flower.jpg",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:2019_red_flower.jpg"
+    },
+    {
+      "id": "white_flower",
+      "suit": "honor",
+      "rank": null,
+      "kind": "honor",
+      "frameIndex": null,
+      "combinationKey": "white_flower",
+      "names": {
+        "international": {
+          "primary": "White Flower",
+          "aliases": ["white flower", "whiteflower", "flower putih"]
+        },
+        "local_bali": {
+          "primary": "Cina",
+          "aliases": []
+        },
+        "other": {}
+      },
+      "wikimediaFile": "2019 white flower.jpg",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:2019_white_flower.jpg"
+    }
+  ]
+}

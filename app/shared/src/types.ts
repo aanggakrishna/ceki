@@ -1,0 +1,123 @@
+export type Suit = "ban" | "sok" | "tong" | "honor";
+export type CardKind = "number" | "honor";
+
+export interface CardDef {
+  id: string;
+  suit: Suit;
+  rank: number | null;
+  kind: CardKind;
+  frameIndex: number | null;
+  combinationKey: string;
+  names: {
+    international: { primary: string; aliases: string[] };
+    local_bali: { primary: string; aliases: string[] };
+    other: Record<string, unknown>;
+  };
+}
+
+export interface CardInstance {
+  instanceId: string;
+  cardId: string;
+}
+
+export type PlayerKind = "human" | "bot";
+
+export interface Player {
+  id: string;
+  name: string;
+  kind: PlayerKind;
+  seat: number;
+  hand: CardInstance[];
+  connected?: boolean;
+}
+
+export type GamePhase =
+  | "waiting"
+  | "turn_choose_source"
+  | "turn_must_discard"
+  | "ended";
+
+export type DrawSource = "stock" | "discard";
+
+export type RoomVisibility = "public" | "private";
+
+/** Snapshot for public lobby browser (open rooms only). */
+export interface PublicRoomInfo {
+  code: string;
+  roomName: string;
+  ownerName: string;
+  playerCount: number;
+  maxPlayers: number;
+  phase: GamePhase;
+}
+
+export interface PublicGameState {
+  roomCode?: string;
+  roomName?: string;
+  visibility: RoomVisibility;
+  phase: GamePhase;
+  players: Array<{
+    id: string;
+    name: string;
+    kind: PlayerKind;
+    seat: number;
+    handCount: number;
+    isCeki: boolean;
+    connected?: boolean;
+  }>;
+  currentSeat: number;
+  stockCount: number;
+  discardTop: CardInstance | null;
+  discardCount: number;
+  winnerId: string | null;
+  lastAction: string | null;
+  drawnCardVisible: boolean;
+  maxPlayers: number;
+  ownerId: string | null;
+  /** Epoch ms when current turn times out (null if lobby/ended). */
+  turnDeadlineAt: number | null;
+  /** Seconds allowed per action phase (for UI). */
+  turnTimeoutSec: number;
+  /**
+   * All players' hands — only filled when phase === "ended"
+   * so everyone can see remaining cards after a win.
+   */
+  revealedHands: Record<string, CardInstance[]> | null;
+}
+
+export interface PrivateView {
+  hand: CardInstance[];
+  drawnCard: CardInstance | null;
+  canDeclareWin: boolean;
+}
+
+export interface FullGameState {
+  phase: GamePhase;
+  players: Player[];
+  currentSeat: number;
+  stock: CardInstance[];
+  discard: CardInstance[];
+  drawnCard: CardInstance | null;
+  winnerId: string | null;
+  lastAction: string | null;
+  maxPlayers: number;
+  ownerId: string | null;
+  roomCode?: string;
+  roomName?: string;
+  visibility: RoomVisibility;
+  rngSeed: number;
+  /** Epoch ms deadline for current phase of the turn. */
+  turnDeadlineAt: number | null;
+}
+
+export type GameAction =
+  | { type: "DRAW"; source: DrawSource; playerId: string }
+  | { type: "DISCARD"; instanceId: string; playerId: string }
+  | { type: "DECLARE_WIN"; playerId: string }
+  | { type: "REORDER_HAND"; order: string[]; playerId: string };
+
+export interface ActionResult {
+  ok: boolean;
+  error?: string;
+  state: FullGameState;
+}

@@ -1,0 +1,21 @@
+# Render Blueprint — free Web Service (frontend + Socket.IO all-in-one)
+# https://dashboard.render.com → New → Blueprint
+#
+# Catatan free tier:
+# - Sleep setelah ~15 menit idle (request pertama bisa lambat ~30–60s)
+# - Room multiplayer hilang saat sleep/restart (in-memory)
+
+services:
+  - type: web
+    name: ceki-game
+    runtime: node
+    plan: free
+    rootDir: app
+    buildCommand: npm install && npm run build
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: "20"
+      - key: NODE_ENV
+        value: production

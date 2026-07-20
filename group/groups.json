@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "suitGroups": {
+    "ban": ["ban_1", "ban_2", "ban_3", "ban_4", "ban_5", "ban_6", "ban_7", "ban_8", "ban_9"],
+    "sok": ["sok_1", "sok_2", "sok_3", "sok_4", "sok_5", "sok_6", "sok_7", "sok_8", "sok_9"],
+    "tong": ["tong_1", "tong_2", "tong_3", "tong_4", "tong_5", "tong_6", "tong_7", "tong_8", "tong_9"],
+    "honor": ["old_thousand", "red_flower", "white_flower"]
+  },
+  "frameGroups": {
+    "1": ["ban_1", "sok_1", "tong_1"],
+    "2": ["ban_2", "sok_2", "tong_2"],
+    "3": ["ban_3", "sok_3", "tong_3"],
+    "4": ["ban_4", "sok_4", "tong_4"],
+    "5": ["ban_5", "sok_5", "tong_5"],
+    "6": ["ban_6", "sok_6", "tong_6"],
+    "7": ["ban_7", "sok_7", "tong_7"],
+    "8": ["ban_8", "sok_8", "tong_8"],
+    "9": ["ban_9", "sok_9", "tong_9"]
+  },
+  "exactMatchTriples": [
+    "ban_1", "ban_2", "ban_3", "ban_4", "ban_5", "ban_6", "ban_7", "ban_8", "ban_9",
+    "sok_1", "sok_2", "sok_3", "sok_4", "sok_5", "sok_6", "sok_7", "sok_8", "sok_9",
+    "tong_1", "tong_2", "tong_3", "tong_4", "tong_5", "tong_6", "tong_7", "tong_8", "tong_9",
+    "old_thousand", "red_flower", "white_flower"
+  ],
+  "notes": [
+    "Frame groups dipakai bila variasi aturan menganggap kartu dengan indeks bingkai sama dapat digabung lintas suit.",
+    "Exact match triples dipakai bila aturan meminta tiga kartu identik.",
+    "Nama lokal Bali dari video TikTok masih bisa ditambahkan tanpa mengubah id canonical."
+  ]
+}
