@@ -6,6 +6,12 @@ import type {
   PublicRoomInfo,
   RoomVisibility,
 } from "@ceki/shared";
+import {
+  clearOnlineSession,
+  getOrCreatePlayerId,
+  loadOnlineSession,
+  saveOnlineSession,
+} from "../lib/persist";
 
 type SyncPayload = {
   public: PublicGameState;
@@ -13,14 +19,29 @@ type SyncPayload = {
   playerId: string;
 };
 
+type RoomResult = {
+  ok: boolean;
+  error?: string;
+  code?: string;
+  playerId?: string;
+};
+
+function socketUrl(): string | undefined {
+  const env = import.meta.env.VITE_SOCKET_URL as string | undefined;
+  return env && env.length > 0 ? env : undefined;
+}
+
 export function useOnlineGame() {
   const socketRef = useRef<Socket | null>(null);
+  const clientIdRef = useRef(getOrCreatePlayerId());
   const [connected, setConnected] = useState(false);
   const [playerId, setPlayerId] = useState<string | null>(null);
   const [publicState, setPublicState] = useState<PublicGameState | null>(null);
   const [privateView, setPrivateView] = useState<PrivateView | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [publicRooms, setPublicRooms] = useState<PublicRoomInfo[]>([]);
+  const [rejoining, setRejoining] = useState(false);
+  const rejoinAttempted = useRef(false);
 
   const wireSocket = useCallback((socket: Socket) => {
     socket.on("connect", () => setConnected(true));
@@ -29,6 +50,15 @@ export function useOnlineGame() {
       setPublicState(payload.public);
       setPrivateView(payload.private);
       setPlayerId(payload.playerId);
+      if (payload.public.roomCode && payload.playerId) {
+        saveOnlineSession({
+          roomCode: payload.public.roomCode,
+          playerId: payload.playerId,
+          name:
+            payload.public.players.find((p) => p.id === payload.playerId)
+              ?.name || "Pemain",
+        });
+      }
     });
     socket.on("lobby:rooms", (rooms: PublicRoomInfo[]) => {
       setPublicRooms(Array.isArray(rooms) ? rooms : []);
@@ -36,7 +66,7 @@ export function useOnlineGame() {
   }, []);
 
   useEffect(() => {
-    const socket = io({
+    const socket = io(socketUrl(), {
       path: "/socket.io",
       transports: ["websocket", "polling"],
     });
@@ -48,6 +78,65 @@ export function useOnlineGame() {
       socketRef.current = null;
     };
   }, [wireSocket]);
+
+  const rejoin = useCallback((): Promise<RoomResult> => {
+    const session = loadOnlineSession();
+    if (!session) return Promise.resolve({ ok: false, error: "No session" });
+    const sock = socketRef.current;
+    if (!sock?.connected) {
+      return Promise.resolve({ ok: false, error: "Not connected" });
+    }
+    setRejoining(true);
+    return new Promise((resolve) => {
+      sock.emit(
+        "room:rejoin",
+        {
+          code: session.roomCode,
+          clientId: session.playerId || clientIdRef.current,
+          name: session.name,
+        },
+        (res: {
+          ok: boolean;
+          error?: string;
+          playerId?: string;
+          public?: PublicGameState;
+          private?: PrivateView | null;
+          code?: string;
+        }) => {
+          setRejoining(false);
+          if (!res?.ok) {
+            clearOnlineSession();
+            resolve({ ok: false, error: res?.error });
+            return;
+          }
+          setPlayerId(res.playerId ?? null);
+          if (res.public) setPublicState(res.public);
+          if (res.private !== undefined) setPrivateView(res.private);
+          if (res.code || res.public?.roomCode) {
+            saveOnlineSession({
+              roomCode: res.code ?? res.public!.roomCode!,
+              playerId: res.playerId ?? session.playerId,
+              name: session.name,
+            });
+          }
+          resolve({
+            ok: true,
+            code: res.code ?? res.public?.roomCode,
+            playerId: res.playerId,
+          });
+        }
+      );
+    });
+  }, []);
+
+  // After refresh: try rejoin saved online session once
+  useEffect(() => {
+    if (!connected || rejoinAttempted.current) return;
+    const session = loadOnlineSession();
+    if (!session) return;
+    rejoinAttempted.current = true;
+    void rejoin();
+  }, [connected, rejoin]);
 
   const refreshLobby = useCallback(() => {
     socketRef.current?.emit("lobby:list");
@@ -61,58 +150,109 @@ export function useOnlineGame() {
         visibility?: RoomVisibility;
         roomName?: string;
       }
-    ) => {
+    ): Promise<RoomResult> => {
       setError(null);
-      socketRef.current?.emit(
-        "room:create",
-        {
-          name,
-          maxPlayers: opts?.maxPlayers ?? 5,
-          visibility: opts?.visibility ?? "private",
-          roomName: opts?.roomName,
-        },
+      return new Promise((resolve) => {
+        const sock = socketRef.current;
+        if (!sock?.connected) {
+          const err = "Belum terhubung ke server";
+          setError(err);
+          resolve({ ok: false, error: err });
+          return;
+        }
+        const clientId = getOrCreatePlayerId();
+        clientIdRef.current = clientId;
+        sock.emit(
+          "room:create",
+          {
+            name,
+            maxPlayers: opts?.maxPlayers ?? 5,
+            visibility: opts?.visibility ?? "private",
+            roomName: opts?.roomName,
+            clientId,
+          },
+          (res: {
+            ok: boolean;
+            error?: string;
+            playerId?: string;
+            public?: PublicGameState;
+            private?: PrivateView | null;
+            code?: string;
+          }) => {
+            if (!res?.ok) {
+              setError(res?.error ?? "Gagal buat room");
+              resolve({ ok: false, error: res?.error });
+              return;
+            }
+            setPlayerId(res.playerId ?? null);
+            if (res.public) setPublicState(res.public);
+            if (res.private !== undefined) setPrivateView(res.private);
+            const code = res.code ?? res.public?.roomCode;
+            if (code && res.playerId) {
+              saveOnlineSession({
+                roomCode: code,
+                playerId: res.playerId,
+                name,
+              });
+            }
+            resolve({
+              ok: true,
+              code,
+              playerId: res.playerId,
+            });
+          }
+        );
+      });
+    },
+    []
+  );
+
+  const joinRoom = useCallback((code: string, name: string): Promise<RoomResult> => {
+    setError(null);
+    return new Promise((resolve) => {
+      const sock = socketRef.current;
+      if (!sock?.connected) {
+        const err = "Belum terhubung ke server";
+        setError(err);
+        resolve({ ok: false, error: err });
+        return;
+      }
+      const clientId = getOrCreatePlayerId();
+      clientIdRef.current = clientId;
+      sock.emit(
+        "room:join",
+        { code, name, clientId },
         (res: {
           ok: boolean;
           error?: string;
           playerId?: string;
           public?: PublicGameState;
           private?: PrivateView | null;
-          code?: string;
         }) => {
           if (!res?.ok) {
-            setError(res?.error ?? "Gagal buat room");
+            setError(res?.error ?? "Gagal join room");
+            resolve({ ok: false, error: res?.error });
             return;
           }
           setPlayerId(res.playerId ?? null);
           if (res.public) setPublicState(res.public);
           if (res.private !== undefined) setPrivateView(res.private);
+          const roomCode = res.public?.roomCode ?? code;
+          if (res.playerId) {
+            saveOnlineSession({
+              roomCode,
+              playerId: res.playerId,
+              name,
+            });
+          }
+          resolve({
+            ok: true,
+            code: roomCode,
+            playerId: res.playerId,
+          });
         }
       );
-    },
-    []
-  );
-
-  const joinRoom = useCallback((code: string, name: string) => {
-    setError(null);
-    socketRef.current?.emit(
-      "room:join",
-      { code, name },
-      (res: {
-        ok: boolean;
-        error?: string;
-        playerId?: string;
-        public?: PublicGameState;
-        private?: PrivateView | null;
-      }) => {
-        if (!res?.ok) {
-          setError(res?.error ?? "Gagal join room");
-          return;
-        }
-        setPlayerId(res.playerId ?? null);
-        if (res.public) setPublicState(res.public);
-        if (res.private !== undefined) setPrivateView(res.private);
-      }
-    );
+    });
   }, []);
 
   const startRoom = useCallback(() => {
@@ -167,15 +307,16 @@ export function useOnlineGame() {
     setPrivateView(null);
     setPlayerId(null);
     setError(null);
+    clearOnlineSession();
+    rejoinAttempted.current = true; // don't auto-rejoin after intentional leave
     const sock = socketRef.current;
     if (sock?.connected) {
       sock.emit("room:leave", () => {
         sock.emit("lobby:list");
       });
     } else {
-      // reconnect clean
       sock?.disconnect();
-      const socket = io({
+      const socket = io(socketUrl(), {
         path: "/socket.io",
         transports: ["websocket", "polling"],
       });
@@ -191,8 +332,10 @@ export function useOnlineGame() {
     privateView,
     publicRooms,
     error,
+    rejoining,
     createRoom,
     joinRoom,
+    rejoin,
     startRoom,
     draw,
     discard,

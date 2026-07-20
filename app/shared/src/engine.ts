@@ -1,18 +1,20 @@
 import { buildFullDeck, createRng, shuffle } from "./deck.js";
-import { isCekiHand, isWinningHand } from "./groups.js";
+import { findAllMeldPartition, isCekiHand, isWinningHand } from "./groups.js";
 import type {
   ActionResult,
+  CardInstance,
   FullGameState,
   GameAction,
   Player,
   PlayerKind,
   PrivateView,
   PublicGameState,
+  RevealedMeld,
   RoomVisibility,
 } from "./types.js";
 
 const HAND_SIZE = 11;
-/** Inactivity timeout per turn phase (draw / discard). */
+/** Idle (no activity) timeout per turn phase before auto-play. */
 export const TURN_TIMEOUT_MS = 20_000;
 export const TURN_TIMEOUT_SEC = TURN_TIMEOUT_MS / 1000;
 
@@ -26,6 +28,7 @@ function cloneState(state: FullGameState): FullGameState {
     stock: state.stock.map((c) => ({ ...c })),
     discard: state.discard.map((c) => ({ ...c })),
     drawnCard: state.drawnCard ? { ...state.drawnCard } : null,
+    winningCard: state.winningCard ? { ...state.winningCard } : null,
   };
 }
 
@@ -80,6 +83,7 @@ export function createLobbyState(opts: {
     visibility: opts.visibility ?? "private",
     rngSeed: opts.seed ?? Date.now(),
     turnDeadlineAt: null,
+    winningCard: null,
   };
 }
 
@@ -195,6 +199,32 @@ export function applyAction(
 ): ActionResult {
   const s = cloneState(state);
 
+  // Reorder hand anytime during a live game (even when not your turn)
+  if (action.type === "REORDER_HAND") {
+    if (s.phase === "waiting" || s.phase === "ended") {
+      return { ok: false, error: "Game not in progress", state: s };
+    }
+    const actor = playerById(s, action.playerId);
+    if (!actor) return { ok: false, error: "Unknown player", state: s };
+    const ids = new Set(actor.hand.map((c) => c.instanceId));
+    if (
+      action.order.length !== actor.hand.length ||
+      action.order.some((id) => !ids.has(id))
+    ) {
+      return { ok: false, error: "Invalid hand order", state: s };
+    }
+    const map = new Map(actor.hand.map((c) => [c.instanceId, c]));
+    actor.hand = action.order.map((id) => map.get(id)!);
+    // Idle timer: only reset when current player is rearranging (still "active")
+    if (
+      actor.seat === s.currentSeat &&
+      (s.phase === "turn_choose_source" || s.phase === "turn_must_discard")
+    ) {
+      s.turnDeadlineAt = Date.now() + TURN_TIMEOUT_MS;
+    }
+    return { ok: true, state: s };
+  }
+
   if (s.phase === "ended" || s.phase === "waiting") {
     return { ok: false, error: "Game not in progress", state: s };
   }
@@ -236,8 +266,18 @@ export function applyAction(
         s.lastAction = `${actor.name} drew from stock`;
       }
       s.phase = "turn_must_discard";
-      // New 20s window to discard
+      // New 20s window to discard (or auto-win below)
       s.turnDeadlineAt = Date.now() + TURN_TIMEOUT_MS;
+
+      // Auto-win when the 12th card completes 4 groups
+      if (isWinningHand(actor.hand)) {
+        s.winningCard = s.drawnCard ? { ...s.drawnCard } : null;
+        s.phase = "ended";
+        s.winnerId = actor.id;
+        s.drawnCard = null;
+        s.turnDeadlineAt = null;
+        s.lastAction = `${actor.name} wins!`;
+      }
       return { ok: true, state: s };
     }
 
@@ -270,6 +310,8 @@ export function applyAction(
       if (!isWinningHand(actor.hand)) {
         return { ok: false, error: "Hand is not a winning hand", state: s };
       }
+      // Completing card = the one just drawn (2 matching + 1 new)
+      s.winningCard = s.drawnCard ? { ...s.drawnCard } : null;
       s.phase = "ended";
       s.winnerId = actor.id;
       s.drawnCard = null;
@@ -278,22 +320,25 @@ export function applyAction(
       return { ok: true, state: s };
     }
 
-    case "REORDER_HAND": {
-      const ids = new Set(actor.hand.map((c) => c.instanceId));
-      if (
-        action.order.length !== actor.hand.length ||
-        action.order.some((id) => !ids.has(id))
-      ) {
-        return { ok: false, error: "Invalid hand order", state: s };
-      }
-      const map = new Map(actor.hand.map((c) => [c.instanceId, c]));
-      actor.hand = action.order.map((id) => map.get(id)!);
-      return { ok: true, state: s };
-    }
-
     default:
       return { ok: false, error: "Unknown action", state: s };
   }
+}
+
+function meldsForHand(
+  hand: CardInstance[],
+  winningCardId: string | null
+): RevealedMeld[] | null {
+  const part = findAllMeldPartition(hand);
+  if (!part) return null;
+  return part.map((m) => ({
+    kind: m.kind,
+    key: m.key,
+    cards: m.cards.map((c) => ({ ...c })),
+    isWinningGroup: winningCardId
+      ? m.cards.some((c) => c.instanceId === winningCardId)
+      : false,
+  }));
 }
 
 /**
@@ -322,6 +367,18 @@ export function autoPlayIdleTurn(state: FullGameState): ActionResult {
     });
     if (!draw.ok) return draw;
     s = draw.state;
+    // Draw may auto-win (12-card complete hand)
+    if (s.phase === "ended") {
+      const next = cloneState(s);
+      if (!next.lastAction?.includes("wins")) {
+        next.lastAction = `${actor.name} auto-win (timeout)`;
+      }
+      return { ok: true, state: next };
+    }
+  }
+
+  if (s.phase !== "turn_must_discard") {
+    return { ok: false, error: "Unexpected phase after draw", state: s };
   }
 
   // After draw (or already must_discard): throw the card just obtained if possible
@@ -349,15 +406,28 @@ export function autoPlayIdleTurn(state: FullGameState): ActionResult {
 }
 
 export function toPublicState(state: FullGameState): PublicGameState {
-  const revealedHands =
-    state.phase === "ended"
-      ? Object.fromEntries(
-          state.players.map((p) => [
-            p.id,
-            p.hand.map((c) => ({ ...c })),
-          ])
-        )
-      : null;
+  const ended = state.phase === "ended";
+  const winId = state.winningCard?.instanceId ?? null;
+
+  const revealedHands = ended
+    ? Object.fromEntries(
+        state.players.map((p) => [p.id, p.hand.map((c) => ({ ...c }))])
+      )
+    : null;
+
+  const revealedMelds = ended
+    ? Object.fromEntries(
+        state.players.map((p) => {
+          const isWinner = p.id === state.winnerId;
+          const melds = meldsForHand(p.hand, isWinner ? winId : null);
+          // Put winning group last so "2 + 1 baru" is easy to spot
+          if (melds) {
+            melds.sort((a, b) => Number(a.isWinningGroup) - Number(b.isWinningGroup));
+          }
+          return [p.id, melds];
+        })
+      )
+    : null;
 
   return {
     roomCode: state.roomCode,
@@ -388,6 +458,8 @@ export function toPublicState(state: FullGameState): PublicGameState {
     turnDeadlineAt: state.turnDeadlineAt ?? null,
     turnTimeoutSec: TURN_TIMEOUT_SEC,
     revealedHands,
+    revealedMelds,
+    winningCard: state.winningCard ? { ...state.winningCard } : null,
   };
 }
 

@@ -80,7 +80,7 @@ export function Hand({
       <div className="hand-toolbar">
         <h3>Anda ({cards.length})</h3>
         <p className="hint hand-hint hide-compact">
-          Drag urut · tap pilih · seret ke buangan
+          Urut kapan saja · tap pilih · seret ke buangan (giliran Anda)
         </p>
         {canDiscard && selectedId && (
           <button

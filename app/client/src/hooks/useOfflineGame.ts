@@ -11,6 +11,11 @@ import {
   type PrivateView,
   type PublicGameState,
 } from "@ceki/shared";
+import {
+  clearOfflineState,
+  loadOfflineState,
+  saveOfflineState,
+} from "../lib/persist";
 
 const HUMAN_ID = "human-local";
 
@@ -26,10 +31,12 @@ export type VisibleAction = {
 };
 
 export function useOfflineGame() {
+  const restored = useRef(false);
   const [state, setState] = useState<FullGameState | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [animating, setAnimating] = useState(false);
+  const [restoredFromSave, setRestoredFromSave] = useState(false);
   const botTimer = useRef<number | null>(null);
   const stateRef = useRef<FullGameState | null>(null);
   const animatingRef = useRef(false);
@@ -49,6 +56,27 @@ export function useOfflineGame() {
   };
 
   useEffect(() => () => clearBotTimer(), []);
+
+  // Restore offline game after refresh
+  useEffect(() => {
+    if (restored.current) return;
+    restored.current = true;
+    const saved = loadOfflineState();
+    if (!saved) return;
+    setState(saved);
+    stateRef.current = saved;
+    setRestoredFromSave(true);
+  }, []);
+
+  // Persist whenever state changes (never clear here on null — only stop() clears)
+  useEffect(() => {
+    if (!state) return;
+    if (state.phase === "ended") {
+      clearOfflineState();
+      return;
+    }
+    saveOfflineState(state);
+  }, [state]);
 
   const setBeforeAction = useCallback(
     (fn: ((action: VisibleAction) => Promise<void>) | null) => {
@@ -210,6 +238,8 @@ export function useOfflineGame() {
       clearBotTimer();
       setError(null);
       setAnimating(false);
+      setRestoredFromSave(false);
+      clearOfflineState();
       const game = createOfflineGame({
         humanId: HUMAN_ID,
         humanName: opts.name || "Pemain",
@@ -221,6 +251,13 @@ export function useOfflineGame() {
     },
     [scheduleBots]
   );
+
+  /** Continue after page refresh (bots may need to resume). */
+  const resumeAfterRestore = useCallback(() => {
+    const s = stateRef.current;
+    if (!s) return;
+    scheduleBots();
+  }, [scheduleBots]);
 
   const act = useCallback(
     async (
@@ -234,6 +271,7 @@ export function useOfflineGame() {
       if (!prev) return;
 
       if (action.type === "REORDER_HAND") {
+        // Reorder only — never run draw/discard fly animations
         const full = applyAction(prev, {
           type: "REORDER_HAND",
           order: action.order,
@@ -248,7 +286,10 @@ export function useOfflineGame() {
         return;
       }
 
-      if (busy || animatingRef.current) return;
+      // Always allow declare-win even if bot timer left busy=true
+      if (action.type !== "DECLARE_WIN" && (busy || animatingRef.current)) {
+        return;
+      }
 
       const fullAction: GameAction =
         action.type === "DRAW"
@@ -269,18 +310,30 @@ export function useOfflineGame() {
       }
       setState(next);
       stateRef.current = next;
-      scheduleBots();
+
+      // Human still to act (must discard / can win) — clear busy immediately
+      const stillHuman =
+        next.phase !== "ended" &&
+        next.players[next.currentSeat]?.id === HUMAN_ID;
+      if (stillHuman || next.phase === "ended") {
+        setBusy(false);
+      }
+      if (next.phase !== "ended") {
+        scheduleBots();
+      }
     },
     [applyWithAnim, busy, scheduleBots]
   );
 
   const stop = useCallback(() => {
     clearBotTimer();
+    clearOfflineState();
     setState(null);
     stateRef.current = null;
     setError(null);
     setBusy(false);
     setAnimating(false);
+    setRestoredFromSave(false);
   }, []);
 
   let publicState: PublicGameState | null = null;
@@ -300,6 +353,8 @@ export function useOfflineGame() {
     stop,
     act,
     setBeforeAction,
+    resumeAfterRestore,
+    restoredFromSave,
     active: state != null,
   };
 }

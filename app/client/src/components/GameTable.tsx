@@ -21,6 +21,7 @@ import type {
   CardInstance,
   PrivateView,
   PublicGameState,
+  RevealedMeld,
 } from "@ceki/shared";
 import { CardView } from "./CardView";
 import { Hand, reorderCards } from "./Hand";
@@ -88,7 +89,7 @@ function TurnTimer({
   const [left, setLeft] = useState(0);
 
   useEffect(() => {
-    if (deadlineAt == null) {
+    if (deadlineAt == null || !myTurn) {
       setLeft(0);
       return;
     }
@@ -98,28 +99,23 @@ function TurnTimer({
     tick();
     const id = window.setInterval(tick, 200);
     return () => window.clearInterval(id);
-  }, [deadlineAt]);
+  }, [deadlineAt, myTurn]);
 
-  if (deadlineAt == null) return null;
+  // Only show idle countdown on your turn
+  if (deadlineAt == null || !myTurn) return null;
 
   const urgent = left <= 5;
   const pct = Math.max(0, Math.min(100, (left / timeoutSec) * 100));
 
   return (
     <div
-      className={`turn-timer ${urgent ? "urgent" : ""} ${myTurn ? "mine" : ""}`}
-      title={
-        myTurn
-          ? "Jika tidak bergerak, sistem auto ambil deck & buang kartu itu"
-          : "Batas waktu giliran lawan"
-      }
+      className={`turn-timer ${urgent ? "urgent" : ""} mine`}
+      title="Timer idle 20d: diam = dihitung. Geser/urut kartu me-reset timer."
     >
       <div className="turn-timer-bar">
         <div className="turn-timer-fill" style={{ width: `${pct}%` }} />
       </div>
-      <span className="turn-timer-label">
-        {left}s{myTurn ? " · giliran Anda" : ""}
-      </span>
+      <span className="turn-timer-label">{left}s idle</span>
     </div>
   );
 }
@@ -216,6 +212,8 @@ export function GameTable({
   const flyWaiters = useRef<Map<string, () => void>>(new Map());
   const [dragId, setDragId] = useState<string | null>(null);
   const prevPublic = useRef<PublicGameState | null>(null);
+  /** Only play table fly FX when lastAction actually changes (not on reorder/sync). */
+  const prevLastAction = useRef<string | null | undefined>(undefined);
 
   const me = publicState.players.find((p) => p.id === playerId);
   const mySeat = me?.seat ?? 0;
@@ -248,7 +246,8 @@ export function GameTable({
     myTurn && publicState.phase === "turn_choose_source" && !busy;
   const canDiscard =
     myTurn && publicState.phase === "turn_must_discard" && !busy;
-  const canWin = Boolean(privateView?.canDeclareWin) && !busy;
+  // Win must never be blocked by bot "busy" flicker after draw
+  const canWin = Boolean(privateView?.canDeclareWin);
 
   const current = publicState.players.find(
     (p) => p.seat === publicState.currentSeat
@@ -324,17 +323,32 @@ export function GameTable({
 
   useEffect(() => {
     if (setBeforeAction) {
+      // Offline: FX come from setBeforeAction only — never from state sync
+      prevPublic.current = publicState;
+      prevLastAction.current = publicState.lastAction;
+      return;
+    }
+
+    const prev = prevPublic.current;
+    const la = publicState.lastAction ?? "";
+    const prevLa = prevLastAction.current;
+
+    // Critical: reorder / rejoin sync keep the same lastAction — do NOT replay fly FX
+    if (prevLa === la) {
       prevPublic.current = publicState;
       return;
     }
-    const prev = prevPublic.current;
+    prevLastAction.current = la;
     prevPublic.current = publicState;
-    if (!prev || prev.phase === "waiting") return;
 
-    const la = publicState.lastAction ?? "";
+    if (!prev || prev.phase === "waiting") return;
+    if (!la) return;
+
     const isDrawStock = la.includes("drew from stock");
     const isDrawDiscard = la.includes("took discard");
-    const isDiscarded = la.includes("discarded") || la.includes("auto");
+    const isDiscarded =
+      (la.includes("discarded") || la.includes("auto")) &&
+      !la.includes("wins");
 
     if (!isDrawStock && !isDrawDiscard && !isDiscarded) return;
 
@@ -409,7 +423,8 @@ export function GameTable({
     const activeId = String(active.id);
 
     if (over.id === DISCARD_ZONE) {
-      if (canDiscard) {
+      // Don't allow discard when hand is already a winning hand
+      if (canDiscard && !canWin) {
         void onDiscard(activeId);
         onSelect(null);
       }
@@ -545,8 +560,7 @@ export function GameTable({
                 {canWin && (
                   <button
                     type="button"
-                    className="ok"
-                    disabled={!canWin}
+                    className="ok win-btn-pulse"
                     onClick={onDeclareWin}
                   >
                     Menang! (4 group)
@@ -561,6 +575,21 @@ export function GameTable({
 
         </div>
 
+        {canWin && (
+          <div className="win-ready-banner" role="status">
+            <div>
+              <strong>Hand menang!</strong>
+              <span className="hint">
+                {" "}
+                12 kartu = 4 group. Jangan buang — tekan Menang.
+              </span>
+            </div>
+            <button type="button" className="ok win-btn-pulse" onClick={onDeclareWin}>
+              Menang sekarang
+            </button>
+          </div>
+        )}
+
         {privateView && !ended && (
           <Hand
             cards={privateView.hand}
@@ -568,30 +597,13 @@ export function GameTable({
             selectedId={selectedId}
             onSelect={onSelect}
             handRef={handRef}
-            canDiscard={canDiscard}
+            canDiscard={canDiscard && !canWin}
             onDiscardSelected={() => {
-              if (!selectedId) return;
+              if (!selectedId || canWin) return;
               void onDiscard(selectedId);
               onSelect(null);
             }}
           />
-        )}
-
-        {/* Your hand also revealed at bottom when game ends */}
-        {ended && (
-          <div className="hand-area reveal-self">
-            <h3>
-              Kartu Anda
-              {playerId === publicState.winnerId ? " · Pemenang 👑" : ""}
-            </h3>
-            <div className="hand reveal-hand">
-              {(publicState.revealedHands?.[playerId] ?? privateView?.hand ?? []).map(
-                (c) => (
-                  <CardView key={c.instanceId} card={c} />
-                )
-              )}
-            </div>
-          </div>
         )}
 
         <DragOverlay dropAnimation={null}>
@@ -612,36 +624,72 @@ export function GameTable({
               {winner?.kind === "bot" ? " 🤖" : ""}
             </p>
 
+            {publicState.winningCard && (
+              <div className="winning-card-banner">
+                <span>Kartu penentu (2 sama + 1 baru):</span>
+                <CardView
+                  card={publicState.winningCard}
+                  className="mini reveal winning-card-face"
+                />
+                <span className="hint">
+                  Group terakhir dilengkapi kartu ini
+                </span>
+              </div>
+            )}
+
             <div className="reveal-all">
-              <h3>Sisa kartu semua pemain</h3>
+              <h3>Kartu per group</h3>
               {publicState.players.map((p) => {
+                const melds = publicState.revealedMelds?.[p.id] ?? null;
                 const cards = publicState.revealedHands?.[p.id] ?? [];
+                const isWinner = p.id === publicState.winnerId;
                 return (
                   <div
                     key={p.id}
-                    className={`reveal-row ${p.id === publicState.winnerId ? "is-winner" : ""}`}
+                    className={`reveal-row ${isWinner ? "is-winner" : ""}`}
                   >
                     <div className="reveal-row-head">
                       <strong>
                         {p.name}
                         {p.id === playerId ? " (Anda)" : ""}
                         {p.kind === "bot" ? " 🤖" : ""}
-                        {p.id === publicState.winnerId ? " 👑" : ""}
+                        {isWinner ? " 👑" : ""}
                       </strong>
-                      <span className="hint">{cards.length} kartu</span>
+                      <span className="hint">
+                        {melds
+                          ? `${melds.length} group`
+                          : `${cards.length} kartu`}
+                      </span>
                     </div>
-                    <div className="reveal-row-cards">
-                      {cards.map((c) => (
-                        <CardView
-                          key={c.instanceId}
-                          card={c}
-                          className="mini reveal"
-                        />
-                      ))}
-                      {cards.length === 0 && (
-                        <span className="hint">—</span>
-                      )}
-                    </div>
+                    {melds && melds.length > 0 ? (
+                      <div className="meld-groups">
+                        {melds.map((m, i) => (
+                          <MeldGroupView
+                            key={`${p.id}-${m.key}-${i}`}
+                            meld={m}
+                            index={i}
+                            winningCardId={
+                              isWinner
+                                ? publicState.winningCard?.instanceId ?? null
+                                : null
+                            }
+                          />
+                        ))}
+                      </div>
+                    ) : (
+                      <div className="reveal-row-cards">
+                        {cards.map((c) => (
+                          <CardView
+                            key={c.instanceId}
+                            card={c}
+                            className="mini reveal"
+                          />
+                        ))}
+                        {cards.length === 0 && (
+                          <span className="hint">—</span>
+                        )}
+                      </div>
+                    )}
                   </div>
                 );
               })}
@@ -655,6 +703,55 @@ export function GameTable({
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+function meldLabel(m: RevealedMeld): string {
+  if (m.kind === "frame") return `Rank ${m.key}`;
+  if (m.kind === "honor_exact") return "Honor ×3";
+  return "Honor rainbow";
+}
+
+function MeldGroupView({
+  meld,
+  index,
+  winningCardId,
+}: {
+  meld: RevealedMeld;
+  index: number;
+  winningCardId: string | null;
+}) {
+  return (
+    <div
+      className={`meld-group ${meld.isWinningGroup ? "meld-winning" : ""}`}
+    >
+      <div className="meld-group-label">
+        {meld.isWinningGroup ? (
+          <span className="meld-win-tag">Group penentu · 2 + 1 baru</span>
+        ) : (
+          <span>
+            Group {index + 1} · {meldLabel(meld)}
+          </span>
+        )}
+      </div>
+      <div className="meld-group-cards">
+        {meld.cards.map((c) => {
+          const isWinCard = winningCardId === c.instanceId;
+          return (
+            <div
+              key={c.instanceId}
+              className={`meld-card-slot ${isWinCard ? "is-win-card" : ""}`}
+            >
+              <CardView
+                card={c}
+                className={`mini reveal ${isWinCard ? "win-card-glow" : ""}`}
+              />
+              {isWinCard && <span className="win-card-badge">BARU</span>}
+            </div>
+          );
+        })}
+      </div>
     </div>
   );
 }

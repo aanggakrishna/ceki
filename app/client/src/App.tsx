@@ -1,11 +1,23 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { RoomVisibility } from "@ceki/shared";
 import { GameTable } from "./components/GameTable";
 import { useForceLandscape } from "./hooks/useForceLandscape";
 import { useOfflineGame } from "./hooks/useOfflineGame";
 import { useOnlineGame } from "./hooks/useOnlineGame";
+import {
+  buildRoomShareUrl,
+  getRoomCodeFromUrl,
+  setRoomInUrl,
+  shareRoomLink,
+} from "./lib/roomLink";
 
-type Screen = "home" | "offline-setup" | "offline-play" | "online-lobby" | "online-play";
+type Screen =
+  | "home"
+  | "offline-setup"
+  | "offline-play"
+  | "online-lobby"
+  | "online-play"
+  | "join-link";
 
 export default function App() {
   const [screen, setScreen] = useState<Screen>("home");
@@ -17,9 +29,39 @@ export default function App() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [visibility, setVisibility] = useState<RoomVisibility>("public");
   const [roomName, setRoomName] = useState("");
+  const [shareHint, setShareHint] = useState<string | null>(null);
+  const [joiningLink, setJoiningLink] = useState(false);
+  /** Room code from ?room=… — wait for name confirm before join */
+  const [pendingLinkCode, setPendingLinkCode] = useState<string | null>(() =>
+    getRoomCodeFromUrl()
+  );
+  const linkScreenOpened = useRef(false);
 
   const offline = useOfflineGame();
   const online = useOnlineGame();
+
+  // Restore offline game UI after refresh
+  useEffect(() => {
+    if (offline.active && offline.restoredFromSave && screen === "home") {
+      setScreen("offline-play");
+      offline.resumeAfterRestore();
+    }
+  }, [offline.active, offline.restoredFromSave, offline, screen]);
+
+  // Restore online room UI after rejoin
+  useEffect(() => {
+    if (!online.inRoom) return;
+    if (screen === "offline-play" || screen === "offline-setup") return;
+    if (online.publicState?.phase === "waiting") {
+      setScreen("online-lobby");
+    } else if (
+      online.publicState?.phase === "turn_choose_source" ||
+      online.publicState?.phase === "turn_must_discard" ||
+      online.publicState?.phase === "ended"
+    ) {
+      setScreen("online-play");
+    }
+  }, [online.inRoom, online.publicState?.phase, screen]);
 
   // Force landscape on mobile during actual play
   const inPlay =
@@ -40,6 +82,54 @@ export default function App() {
     setName(n);
     localStorage.setItem("ceki-name", n);
   };
+
+  const leaveOnline = useCallback(() => {
+    online.leave();
+    setRoomInUrl(null);
+    setPendingLinkCode(null);
+    setShareHint(null);
+    setSelectedId(null);
+  }, [online]);
+
+  const onShareRoom = useCallback(async (code: string, title?: string) => {
+    const result = await shareRoomLink(code, title);
+    if (result === "shared") setShareHint("Link dibagikan");
+    else if (result === "copied") setShareHint("Link disalin ke clipboard");
+    else setShareHint("Gagal share — salin manual");
+    window.setTimeout(() => setShareHint(null), 2500);
+  }, []);
+
+  // Deep-link: ?room=ABCD → form nama dulu, baru join
+  // Skip if we're rejoining our own session to that room
+  useEffect(() => {
+    if (linkScreenOpened.current) return;
+    if (online.inRoom || online.rejoining) return;
+    const code = getRoomCodeFromUrl();
+    if (!code) return;
+    linkScreenOpened.current = true;
+    setPendingLinkCode(code);
+    setJoinCode(code);
+    setScreen("join-link");
+  }, [online.inRoom, online.rejoining]);
+
+  const confirmJoinFromLink = useCallback(() => {
+    const code = pendingLinkCode ?? getRoomCodeFromUrl();
+    if (!code) return;
+    const displayName = (name || "Pemain").trim().slice(0, 20) || "Pemain";
+    saveName(displayName);
+    setJoiningLink(true);
+    setShareHint(null);
+    void online.joinRoom(code, displayName).then((res) => {
+      setJoiningLink(false);
+      if (res.ok) {
+        setRoomInUrl(res.code ?? code);
+        setPendingLinkCode(null);
+        setScreen("online-lobby");
+      } else {
+        setShareHint(res.error ?? "Room tidak ditemukan");
+      }
+    });
+  }, [pendingLinkCode, name, online]);
 
   const isOwner = useMemo(
     () =>
@@ -63,6 +153,11 @@ export default function App() {
   if (screen === "offline-play" && offline.publicState && offline.privateView) {
     return (
       <div className="app-shell play-shell">
+        {offline.restoredFromSave && (
+          <p className="hint restore-toast" role="status">
+            Game dilanjutkan setelah refresh
+          </p>
+        )}
         <GameTable
           publicState={offline.publicState}
           privateView={offline.privateView}
@@ -116,8 +211,7 @@ export default function App() {
           }}
           onDeclareWin={online.declareWin}
           onLeave={() => {
-            online.leave();
-            setSelectedId(null);
+            leaveOnline();
             setScreen("home");
           }}
           error={online.error}
@@ -134,6 +228,8 @@ export default function App() {
     online.publicState.phase === "waiting"
   ) {
     const ps = online.publicState;
+    const code = ps.roomCode ?? "";
+    const shareUrl = code ? buildRoomShareUrl(code) : "";
     return (
       <div className="app-shell">
         <div className="hero">
@@ -142,7 +238,7 @@ export default function App() {
             {online.connected ? "Terhubung ke server" : "Menghubungkan…"}
           </p>
         </div>
-        <div className="panel stack" style={{ maxWidth: 420, margin: "0 auto" }}>
+        <div className="panel stack" style={{ maxWidth: 440, margin: "0 auto" }}>
           <div style={{ textAlign: "center" }}>
             <div className="room-title-row">
               <strong>{ps.roomName || "Room"}</strong>
@@ -153,14 +249,33 @@ export default function App() {
               </span>
             </div>
             <div className="hint">Kode room</div>
-            <div className="room-code">{ps.roomCode}</div>
-            {ps.visibility === "private" && (
-              <p className="hint">Bagikan kode ini ke teman agar bisa join.</p>
-            )}
-            {ps.visibility === "public" && (
-              <p className="hint">Room ini muncul di daftar publik.</p>
-            )}
+            <div className="room-code">{code}</div>
           </div>
+
+          {code && (
+            <div className="share-box stack">
+              <label className="hint">Link undangan</label>
+              <input
+                className="share-input"
+                readOnly
+                value={shareUrl}
+                onFocus={(e) => e.target.select()}
+              />
+              <div className="row" style={{ justifyContent: "center" }}>
+                <button
+                  type="button"
+                  onClick={() => void onShareRoom(code, ps.roomName)}
+                >
+                  Share / salin link
+                </button>
+              </div>
+              {shareHint && <p className="hint" style={{ textAlign: "center" }}>{shareHint}</p>}
+              <p className="hint" style={{ textAlign: "center", margin: 0 }}>
+                Teman buka link → langsung masuk room ini.
+              </p>
+            </div>
+          )}
+
           <h2>Pemain ({ps.players.length}/{ps.maxPlayers})</h2>
           <ul className="player-list">
             {ps.players.map((p) => (
@@ -197,7 +312,7 @@ export default function App() {
               type="button"
               className="secondary"
               onClick={() => {
-                online.leave();
+                leaveOnline();
                 setScreen("online-lobby");
               }}
             >
@@ -206,6 +321,78 @@ export default function App() {
           </div>
           <p className="hint">
             Owner bisa start mulai 2 pemain. Maksimal 5.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  // ── Join via share link (pilih nama dulu) ─────────────────
+  if (screen === "join-link" && pendingLinkCode && !online.inRoom) {
+    return (
+      <div className="app-shell">
+        <div className="hero">
+          <h1>Join room</h1>
+          <p>
+            Undangan room{" "}
+            <strong className="room-code" style={{ fontSize: "1.2rem" }}>
+              {pendingLinkCode}
+            </strong>
+          </p>
+          <p className={online.connected ? "hint" : "error-toast"}>
+            {online.connected
+              ? "Isi nama Anda, lalu masuk room."
+              : "Menghubungkan ke server…"}
+          </p>
+        </div>
+        <div className="panel stack" style={{ maxWidth: 400, margin: "0 auto" }}>
+          <div className="field">
+            <label>Nama Anda</label>
+            <input
+              value={name}
+              onChange={(e) => saveName(e.target.value)}
+              maxLength={20}
+              placeholder="Nama di meja"
+              autoFocus
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && online.connected && !joiningLink) {
+                  confirmJoinFromLink();
+                }
+              }}
+            />
+          </div>
+          {(shareHint || online.error) && (
+            <p className="error-toast">{shareHint || online.error}</p>
+          )}
+          <div className="row">
+            <button
+              type="button"
+              disabled={
+                !online.connected ||
+                joiningLink ||
+                !(name || "").trim()
+              }
+              onClick={() => confirmJoinFromLink()}
+            >
+              {joiningLink ? "Masuk…" : "Masuk room"}
+            </button>
+            <button
+              type="button"
+              className="secondary"
+              disabled={joiningLink}
+              onClick={() => {
+                setPendingLinkCode(null);
+                setRoomInUrl(null);
+                setShareHint(null);
+                linkScreenOpened.current = false;
+                setScreen("home");
+              }}
+            >
+              Batal
+            </button>
+          </div>
+          <p className="hint">
+            Nama bisa diganti sebelum join. Disimpan untuk main berikutnya.
           </p>
         </div>
       </div>
@@ -274,9 +461,12 @@ export default function App() {
         <div className="hero">
           <h1>Multiplayer</h1>
           <p>
-            Room publik muncul di daftar. Room private hanya via kode. Server:{" "}
+            Room publik muncul di daftar. Atau bagikan link undangan. Server:{" "}
             {online.connected ? "online" : "menghubungkan…"}
           </p>
+          {shareHint && (
+            <p className="error-toast">{shareHint}</p>
+          )}
         </div>
 
         {/* Public room browser */}
@@ -309,7 +499,11 @@ export default function App() {
                   <button
                     type="button"
                     disabled={!online.connected || r.playerCount >= r.maxPlayers}
-                    onClick={() => online.joinRoom(r.code, name)}
+                    onClick={() => {
+                      void online.joinRoom(r.code, name).then((res) => {
+                        if (res.ok) setRoomInUrl(res.code ?? r.code);
+                      });
+                    }}
                   >
                     Join
                   </button>
@@ -360,18 +554,25 @@ export default function App() {
               <p className="hint" style={{ marginTop: 6 }}>
                 {visibility === "public"
                   ? "Semua orang bisa lihat & join dari daftar."
-                  : "Hanya yang punya kode yang bisa join."}
+                  : "Hanya yang punya link/kode yang bisa join."}
               </p>
             </div>
             <button
               type="button"
               disabled={!online.connected}
-              onClick={() =>
-                online.createRoom(name, {
-                  visibility,
-                  roomName: roomName.trim() || undefined,
-                })
-              }
+              onClick={() => {
+                void online
+                  .createRoom(name, {
+                    visibility,
+                    roomName: roomName.trim() || undefined,
+                  })
+                  .then((res) => {
+                    if (res.ok && res.code) {
+                      setRoomInUrl(res.code);
+                      setPendingLinkCode(null);
+                    }
+                  });
+              }}
             >
               Create room ({visibility === "public" ? "publik" : "private"})
             </button>
@@ -399,7 +600,14 @@ export default function App() {
             <button
               type="button"
               disabled={!online.connected || joinCode.length < 4}
-              onClick={() => online.joinRoom(joinCode, name)}
+              onClick={() => {
+                void online.joinRoom(joinCode, name).then((res) => {
+                  if (res.ok) {
+                    setRoomInUrl(res.code ?? joinCode);
+                    setPendingLinkCode(null);
+                  }
+                });
+              }}
             >
               Join
             </button>
@@ -414,7 +622,10 @@ export default function App() {
           <button
             type="button"
             className="secondary"
-            onClick={() => setScreen("home")}
+            onClick={() => {
+              setRoomInUrl(null);
+              setScreen("home");
+            }}
           >
             Kembali
           </button>

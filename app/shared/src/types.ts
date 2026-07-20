@@ -83,6 +83,19 @@ export interface PublicGameState {
    * so everyone can see remaining cards after a win.
    */
   revealedHands: Record<string, CardInstance[]> | null;
+  /** Melds for each player when ended (null entry = cannot cleanly group). */
+  revealedMelds: Record<string, RevealedMeld[] | null> | null;
+  /** Card that completed the winner's last group (2 + 1 new). */
+  winningCard: CardInstance | null;
+}
+
+/** Serializable meld for end-game UI. */
+export interface RevealedMeld {
+  kind: "frame" | "honor_exact" | "honor_rainbow";
+  key: string;
+  cards: CardInstance[];
+  /** True if this group contains the completing card. */
+  isWinningGroup?: boolean;
 }
 
 export interface PrivateView {
@@ -106,8 +119,10 @@ export interface FullGameState {
   roomName?: string;
   visibility: RoomVisibility;
   rngSeed: number;
-  /** Epoch ms deadline for current phase of the turn. */
+  /** Epoch ms deadline for current phase of the turn (idle timeout). */
   turnDeadlineAt: number | null;
+  /** Card that completed the win (last draw that made 4 groups). */
+  winningCard: CardInstance | null;
 }
 
 export type GameAction =

@@ -197,6 +197,7 @@ io.on("connection", (socket) => {
         maxPlayers?: number;
         visibility?: RoomVisibility;
         roomName?: string;
+        clientId?: string;
       },
       ack?: (r: unknown) => void
     ) => {
@@ -205,7 +206,7 @@ io.on("connection", (socket) => {
         payload.visibility === "public" ? "public" : "private";
       const roomName = (payload.roomName || name).slice(0, 32);
       const code = makeCode();
-      const playerId = socket.id;
+      const playerId = resolveClientId(payload.clientId, socket.id);
       const state = createLobbyState({
         ownerId: playerId,
         ownerName: name,
@@ -240,7 +241,7 @@ io.on("connection", (socket) => {
   socket.on(
     "room:join",
     (
-      payload: { code: string; name: string },
+      payload: { code: string; name: string; clientId?: string },
       ack?: (r: unknown) => void
     ) => {
       const code = (payload.code || "").toUpperCase().trim();
@@ -254,13 +255,33 @@ io.on("connection", (socket) => {
         return;
       }
       const name = (payload.name || "Player").slice(0, 20);
-      const playerId = socket.id;
+      const playerId = resolveClientId(payload.clientId, socket.id);
+      // Already in room (refresh before start)
+      if (room.state.players.some((p) => p.id === playerId)) {
+        detachSocketFromAllRooms(socket.id);
+        room.sockets.set(socket.id, playerId);
+        const p = room.state.players.find((x) => x.id === playerId)!;
+        p.connected = true;
+        p.name = name;
+        socket.leave(LOBBY_CHANNEL);
+        socket.join(code);
+        ack?.({
+          ok: true,
+          code,
+          playerId,
+          public: toPublicState(room.state),
+          private: toPrivateView(room.state, playerId),
+        });
+        emitRoom(io, room);
+        return;
+      }
       const added = addPlayer(room.state, { id: playerId, name, kind: "human" });
       if (!added.ok) {
         ack?.({ ok: false, error: added.error });
         return;
       }
       room.state = added.state;
+      detachSocketFromAllRooms(socket.id);
       room.sockets.set(socket.id, playerId);
       socket.leave(LOBBY_CHANNEL);
       socket.join(code);
@@ -273,6 +294,50 @@ io.on("connection", (socket) => {
       });
       emitRoom(io, room);
       broadcastLobby(io);
+    }
+  );
+
+  /** Rejoin after refresh — same clientId + room code */
+  socket.on(
+    "room:rejoin",
+    (
+      payload: { code: string; clientId?: string; name?: string },
+      ack?: (r: unknown) => void
+    ) => {
+      const code = (payload.code || "").toUpperCase().trim();
+      const room = rooms.get(code);
+      if (!room) {
+        ack?.({ ok: false, error: "Room not found (mungkin server restart)" });
+        return;
+      }
+      const playerId = resolveClientId(payload.clientId, socket.id);
+      const player = room.state.players.find((p) => p.id === playerId);
+      if (!player) {
+        ack?.({ ok: false, error: "Pemain tidak ada di room" });
+        return;
+      }
+      if (payload.name) {
+        player.name = payload.name.slice(0, 20);
+      }
+      player.connected = true;
+      detachSocketFromAllRooms(socket.id);
+      room.sockets.set(socket.id, playerId);
+      socket.leave(LOBBY_CHANNEL);
+      socket.join(code);
+      ack?.({
+        ok: true,
+        code,
+        playerId,
+        public: toPublicState(room.state),
+        private: toPrivateView(room.state, playerId),
+      });
+      emitRoom(io, room);
+      if (
+        room.state.phase === "turn_choose_source" ||
+        room.state.phase === "turn_must_discard"
+      ) {
+        armTurnTimer(io, room);
+      }
     }
   );
 
@@ -390,7 +455,8 @@ io.on("connection", (socket) => {
       }
       room.state = result.state;
       ack?.({ ok: true });
-      // Reorder does not reset turn timer
+      // Idle timer may have been refreshed if current player reordered
+      armTurnTimer(io, room);
       const privateView = toPrivateView(room.state, playerId);
       socket.emit("game:sync", {
         public: toPublicState(room.state),
@@ -401,20 +467,35 @@ io.on("connection", (socket) => {
   );
 
   socket.on("room:leave", (ack?: (r: unknown) => void) => {
-    leaveCurrentRoom(socket, io);
+    leaveCurrentRoom(socket, io, { permanent: true });
     socket.join(LOBBY_CHANNEL);
     socket.emit("lobby:rooms", listPublicRooms());
     ack?.({ ok: true });
   });
 
   socket.on("disconnect", () => {
-    leaveCurrentRoom(socket, io);
+    leaveCurrentRoom(socket, io, { permanent: false });
   });
 });
 
+function resolveClientId(clientId: string | undefined, socketId: string): string {
+  const id = (clientId || "").trim().slice(0, 80);
+  if (id.length >= 8 && /^[a-zA-Z0-9_-]+$/.test(id)) return id;
+  return socketId;
+}
+
+function detachSocketFromAllRooms(socketId: string): void {
+  for (const room of rooms.values()) {
+    if (room.sockets.has(socketId)) {
+      room.sockets.delete(socketId);
+    }
+  }
+}
+
 function leaveCurrentRoom(
   socket: { id: string; leave: (r: string) => void },
-  io: Server
+  io: Server,
+  opts?: { permanent?: boolean }
 ): void {
   const room = findRoomBySocket(socket.id);
   if (!room) return;
@@ -422,13 +503,26 @@ function leaveCurrentRoom(
   room.sockets.delete(socket.id);
   socket.leave(room.code);
   if (playerId) {
-    room.state = removePlayer(room.state, playerId).state;
+    if (opts?.permanent || room.state.phase === "waiting") {
+      room.state = removePlayer(room.state, playerId).state;
+    } else {
+      // Mid-game disconnect: keep seat for reconnect
+      const p = room.state.players.find((x) => x.id === playerId);
+      if (p) p.connected = false;
+      room.state = {
+        ...room.state,
+        lastAction: `${p?.name ?? "Pemain"} disconnected`,
+      };
+    }
   }
   if (room.sockets.size === 0) {
-    clearTurnTimer(room);
-    rooms.delete(room.code);
+    // Keep mid-game room a bit for refresh; drop empty waiting rooms
+    if (room.state.phase === "waiting" || room.state.phase === "ended") {
+      clearTurnTimer(room);
+      rooms.delete(room.code);
+    }
+    // Mid-game with 0 sockets: keep room in memory for rejoin (until process sleep)
   } else {
-    // If game in progress and current player left, timer will auto-play them
     emitRoom(io, room);
   }
   broadcastLobby(io);
