@@ -1,3 +1,4 @@
+import { playCardSound } from "../lib/cardSound";
 import {
   useCallback,
   useEffect,
@@ -298,6 +299,7 @@ export function GameTable({
       const isSelf = action.playerId === playerId;
       const seatEl = seatRefs.current.get(action.playerId) ?? null;
 
+      if (action.kind !== "win") playCardSound(action.kind === "discard" ? "discard" : "draw");
       if (action.kind === "draw_stock") {
         await playFly({
           from: rectOf(stockRef.current),
@@ -369,7 +371,9 @@ export function GameTable({
       (la.includes("discarded") || la.includes("auto")) &&
       !la.includes("wins");
 
+    if (publicState.phase === "ended" && publicState.winningCard) playCardSound("draw");
     if (!isDrawStock && !isDrawDiscard && !isDiscarded) return;
+    playCardSound(isDiscarded ? "discard" : "draw");
 
     const actorPlayer =
       publicState.players.find((p) => la.startsWith(p.name)) ??

@@ -1529,3 +1529,54 @@ html.force-landscape-portrait .play-shell {
     height: calc(var(--card-h) + 8px);
   }
 }
+
+/* The entry screens share the felt and brass trim of the playing table. */
+.home-screen, .online-entry-screen {
+  max-width: 850px;
+  padding-inline: clamp(14px, 4vw, 40px);
+}
+.home-hero, .online-entry-hero {
+  padding: clamp(20px, 5vw, 48px);
+  border: 1px solid #9e8752;
+  border-radius: 28px;
+  background: radial-gradient(ellipse at 75% 20%, #366849, #133727 72%);
+  box-shadow: inset 0 0 0 5px #17392b, inset 0 0 0 6px #536747;
+}
+.home-screen { display: flex; flex-direction: column; gap: 16px; justify-content: center; }
+.home-screen .tutorial-entry-row { order: 4; margin: 0; }
+.home-footnote { order: 5; margin: 0; }
+.home-screen .home-name-panel { width: 100%; max-width: none; margin: 0; background: transparent; box-shadow: none; }
+.home-screen .home-name-panel input { max-width: none; }
+.home-mode-card { min-height: 175px; border-top: 3px solid #bda163; }
+.online-mode-card { border-top-color: #7cc4a1; }
+.online-entry-screen { padding-top: clamp(16px, 5vh, 48px); }
+.lobby-choices { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 4px; margin: 16px 0; padding: 5px; border-radius: 14px; background: #0a1811; }
+.lobby-choices button { min-height: 44px; padding: 6px; }
+.lobby-choices button[aria-pressed="false"] { background: transparent; color: var(--cream); box-shadow: none; }
+.online-entry-screen [hidden] { display: none; }
+.online-setup-grid { grid-template-columns: minmax(0,1fr); }
+@media (max-width: 650px) {
+  .home-screen { gap: 10px; }
+  .home-screen .home-grid { grid-template-columns: minmax(0,1fr); gap: 10px; }
+  .home-mode-card { min-height: auto; gap: 10px; }
+  .home-mode-button, .online-entry-screen button, .share-actions button { min-height: 44px; }
+  .online-entry-screen input, .home-screen input { font-size: 16px; }
+}
+@media (pointer: coarse) {
+  .hand-area { container-type: inline-size; }
+  .hand-card-wrap { margin-left: 0; }
+  .hand-card-wrap .card { width: min(var(--card-w), 8cqw); }
+  .pile-btn, .discard-selected-btn { min-height: 32px; }
+  .discard-player-list { overscroll-behavior: contain; }
+}
+@media (orientation: portrait) and (max-width: 650px) {
+  .play-shell { --card-w-pile: 40px; --card-h-pile: 86px; --card-w-mini: 19px; --card-h-mini: 41px; }
+  .table-arena { grid-template-columns: minmax(0,1fr) minmax(148px,2fr) minmax(0,1fr); }
+  .hand { display: grid; grid-template-columns: repeat(6,minmax(0,1fr)); height: auto; gap: 3px; justify-items: center; padding: 4px 1px; }
+  .hand .hand-card-wrap { margin: 0; }
+  .hand-card-wrap .card { width: min(13vw,5.1dvh); height: min(28vw,11dvh); }
+}
+@media (orientation: landscape) and (max-height: 500px) {
+  .play-shell { --card-w-pile: 30px; --card-h-pile: 65px; --card-w: 32px; --card-h: 69px; }
+  .center-piles { align-items: flex-end; }
+}

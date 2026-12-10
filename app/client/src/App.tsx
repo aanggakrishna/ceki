@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { enableCardAudio } from "./lib/cardSound";
 import type { RoomVisibility } from "@ceki/shared";
 import { GameTable } from "./components/GameTable";
 import { CardView } from "./components/CardView";
-import { useForceLandscape } from "./hooks/useForceLandscape";
 import { useOfflineGame } from "./hooks/useOfflineGame";
 import { useOnlineGame } from "./hooks/useOnlineGame";
 import {
@@ -27,6 +27,15 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
   const [name, setName] = useState(
     () => localStorage.getItem("ceki-name") || "Pemain"
   );
+  const [lobbyMode, setLobbyMode] = useState<"create" | "join" | "public">("create");
+  useEffect(() => {
+    window.addEventListener("click", enableCardAudio);
+    window.addEventListener("keydown", enableCardAudio);
+    return () => {
+      window.removeEventListener("click", enableCardAudio);
+      window.removeEventListener("keydown", enableCardAudio);
+    };
+  }, []);
   const [botCount, setBotCount] = useState(2);
   const [joinCode, setJoinCode] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -67,14 +76,6 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
     }
   }, [online.inRoom, online.publicState?.phase, screen]);
 
-  // Force landscape on mobile during actual play
-  const inPlay =
-    screen === "offline-play" ||
-    (screen === "online-play" &&
-      online.publicState != null &&
-      online.publicState.phase !== "waiting");
-  const landscape = useForceLandscape(inPlay);
-
   // Refresh public room list when entering online lobby
   useEffect(() => {
     if (screen === "online-lobby" && !online.inRoom) {
@@ -112,7 +113,6 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
   useEffect(() => {
     if (screen !== "offline-countdown" || offlineCountdown == null) return;
     if (offlineCountdown <= 0) {
-      void landscape.tryLockLandscape();
       offline.start({ name, botCount });
       setSelectedId(null);
       setOfflineCountdown(null);
@@ -123,7 +123,7 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
       setOfflineCountdown((current) => current == null ? null : current - 1);
     }, 1000);
     return () => window.clearTimeout(timer);
-  }, [screen, offlineCountdown, landscape, offline, name, botCount]);
+  }, [screen, offlineCountdown, offline, name, botCount]);
 
   const confirmJoinFromLink = useCallback(() => {
     const code = pendingLinkCode ?? getRoomCodeFromUrl();
@@ -331,7 +331,6 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
                 type="button"
                 disabled={ps.players.length < 2 || online.startCountdown != null}
                 onClick={() => {
-                  void landscape.tryLockLandscape();
                   online.startRoom();
                 }}
               >
@@ -425,7 +424,6 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
             <button
               type="button"
               onClick={() => {
-                void landscape.tryLockLandscape();
                 setOfflineCountdown(10);
                 setScreen("offline-countdown");
               }}
@@ -459,8 +457,12 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
           )}
         </div>
 
-        {/* Public room browser */}
-        <div className="panel stack online-public-rooms">
+        <nav className="lobby-choices" aria-label="Pilihan meja">
+          {([["create", "Buat meja"], ["join", "Masuk via kode"], ["public", "Meja publik"]] as const).map(([mode, label]) => (
+            <button type="button" key={mode} aria-pressed={lobbyMode === mode} onClick={() => setLobbyMode(mode)}>{label}</button>
+          ))}
+        </nav>
+        <div hidden={lobbyMode !== "public"} className="panel stack online-public-rooms">
           <div className="room-title-row">
             <h2 style={{ margin: 0 }}>Room publik</h2>
             <button
@@ -504,8 +506,8 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
         </div>
 
         <div className="home-grid online-setup-grid">
-          <div className="panel stack online-setup-card">
-            <h2>Buat room</h2>
+          <div hidden={lobbyMode !== "create"} className="panel stack online-setup-card">
+            <h2>Siapkan meja</h2>
             <div className="field">
               <label>Nama Anda</label>
               <input
@@ -564,11 +566,11 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
                   });
               }}
             >
-              Create room ({visibility === "public" ? "publik" : "private"})
+              Buka meja {visibility === "public" ? "publik" : "privat"}
             </button>
           </div>
-          <div className="panel stack online-setup-card">
-            <h2>Join pakai kode</h2>
+          <div hidden={lobbyMode !== "join"} className="panel stack online-setup-card">
+            <h2>Masuk dengan kode</h2>
             <p className="hint">Untuk room private, atau join cepat dengan kode.</p>
             <div className="field">
               <label>Nama Anda</label>
@@ -631,7 +633,7 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
         <div className="home-hero-copy">
           <span className="home-eyebrow">PERMAINAN KARTU BALI</span>
           <h1>Ceki</h1>
-          <p>Atur strategi, bentuk soca dan serigat, lalu menangkan meja. Main sendiri melawan bot atau ajak teman lewat room online.</p>
+          <p>Pilih meja untuk bermain bersama teman atau berlatih melawan bot.</p>
         </div>
         <div className="home-card-fan" aria-hidden="true">
           <CardView card={{ instanceId: "home-card-1", cardId: "ban_5" }} />
@@ -657,7 +659,7 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
       <div className="home-grid">
         <div className="panel stack home-mode-card offline-mode-card">
           <span className="mode-icon" aria-hidden="true">♟</span>
-          <span className="home-eyebrow">LATIHAN &amp; SANTAI</span>
+
           <h2>Lawan Bot</h2>
           <p className="hint">Mulai cepat tanpa koneksi. Pilih jumlah bot dan asah strategi kapan saja.</p>
           <button type="button" className="home-mode-button" onClick={() => setScreen("offline-setup")}>
@@ -666,7 +668,7 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
         </div>
         <div className="panel stack home-mode-card online-mode-card">
           <span className="mode-icon" aria-hidden="true">♣</span>
-          <span className="home-eyebrow">AJAK TEMAN</span>
+
           <h2>Main Online</h2>
           <p className="hint">Buat room atau masuk dengan kode. Bagikan tautan agar teman langsung bergabung.</p>
           <button type="button" className="home-mode-button" onClick={() => setScreen("online-lobby")}>
