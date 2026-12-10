@@ -1,0 +1,10 @@
+.git
+.github
+**/node_modules
+**/dist
+app/client/public/cards
+app/shared/data
+app/client/*.tsbuildinfo
+app/client/tsconfig.tsbuildinfo
+npm-debug.log*
+.DS_Store

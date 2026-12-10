@@ -21,6 +21,29 @@ Detail fitur & aturan: lihat [`app/README.md`](app/README.md).
 - Push ke Git: **kode `app/` + folder `suit/` + `honor/`** (bukan asset-only).
 - **Deploy free (all-in-one):** [Render](https://render.com) — lihat `render.yaml` + langkah di [`app/README.md`](app/README.md).
 
+### Jalankan dengan Docker
+
+Docker akan membangun frontend dan server dalam satu image. Kartu lokal dari `suit/` dan `honor/` ikut disalin saat build.
+
+```bash
+docker compose up --build -d
+```
+
+Buka http://localhost:3001. Socket.IO, UI, dan health check tersedia dari layanan yang sama. Untuk mengganti port host:
+
+```bash
+CEKI_PORT=8080 docker compose up --build -d
+```
+
+Periksa status dengan `docker compose ps`, log dengan `docker compose logs -f`, dan hentikan dengan `docker compose down`.
+
+Build image secara langsung:
+
+```bash
+docker build -t ceki:latest .
+docker run --rm -p 3001:3001 ceki:latest
+```
+
 ---
 
 ## Aset
