@@ -29,7 +29,7 @@ Docker akan membangun frontend dan server dalam satu image. Kartu lokal dari `su
 docker compose up --build -d
 ```
 
-Buka http://localhost:3001. Socket.IO, UI, dan health check tersedia dari layanan yang sama. Untuk mengganti port host:
+Buka http://localhost. Socket.IO, UI, dan health check tersedia dari layanan yang sama. Untuk mengganti port host:
 
 ```bash
 CEKI_PORT=8080 docker compose up --build -d
@@ -41,7 +41,7 @@ Build image secara langsung:
 
 ```bash
 docker build -t ceki:latest .
-docker run --rm -p 3001:3001 ceki:latest
+docker run --rm -p 80:80 ceki:latest
 ```
 
 ---
