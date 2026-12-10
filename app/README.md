@@ -5,10 +5,10 @@ Game kartu Ceki Bali — **multiplayer realtime** + **offline vs bot**.
 ## Fitur
 
 - Deck **120 kartu** (30 jenis × 4) dari aset di root repo
-- Group **frame** (rank sama lintas suit) + honor (3 sama / rainbow)
+- Kombinasi **soca** (3 kartu identik) dan **serigat** (3 kartu satu frame)
 - 11 kartu per pemain, giliran searah jarum jam
 - Ambil dari **deck** (rahasia) atau **buangan** teratas
-- Setelah ambil: lempar 1 kartu, atau **Menang** jika 4 group (12 kartu)
+- Menang setelah mecari (1 soca + 2 serigat + medua) atau nyaga (2 soca + 1 serigat + medua), lalu menarik kartu kembar pelengkap dan menekan **Menang**
 - Drag-drop urutkan hand
 - Room online: create / join, owner start (≥2, maks 5)
 - Offline: 1 manusia + 1–4 bot

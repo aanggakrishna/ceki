@@ -22,6 +22,7 @@ import type {
   PrivateView,
   PublicGameState,
   RevealedMeld,
+  WaitingType,
 } from "@ceki/shared";
 import { CardView } from "./CardView";
 import { Hand, reorderCards } from "./Hand";
@@ -77,19 +78,25 @@ function DiscardDropZone({
   );
 }
 
-function TurnTimer({
+function TurnCornerIndicator({
   deadlineAt,
   timeoutSec,
   myTurn,
+  playerName,
+  waitingType,
+  canWin,
 }: {
   deadlineAt: number | null | undefined;
   timeoutSec: number;
   myTurn: boolean;
+  playerName: string;
+  waitingType: WaitingType | null;
+  canWin: boolean;
 }) {
   const [left, setLeft] = useState(0);
 
   useEffect(() => {
-    if (deadlineAt == null || !myTurn) {
+    if (deadlineAt == null) {
       setLeft(0);
       return;
     }
@@ -99,23 +106,33 @@ function TurnTimer({
     tick();
     const id = window.setInterval(tick, 200);
     return () => window.clearInterval(id);
-  }, [deadlineAt, myTurn]);
+  }, [deadlineAt]);
 
-  // Only show idle countdown on your turn
-  if (deadlineAt == null || !myTurn) return null;
+  if (deadlineAt == null) return null;
 
   const urgent = left <= 5;
   const pct = Math.max(0, Math.min(100, (left / timeoutSec) * 100));
 
   return (
     <div
-      className={`turn-timer ${urgent ? "urgent" : ""} mine`}
-      title="Timer idle 20d: diam = dihitung. Geser/urut kartu me-reset timer."
+      className={`turn-corner ${urgent ? "urgent" : ""} ${myTurn ? "mine" : ""}`}
+      aria-label={`Giliran ${playerName}, tersisa ${left} detik`}
     >
+      <div className="turn-corner-head">
+        <span className="turn-corner-label">{myTurn ? "GILIRAN ANDA" : "GILIRAN"}</span>
+        <span className="turn-corner-time">{left}s</span>
+      </div>
+      <strong className="turn-corner-name">{playerName}</strong>
+      {(canWin || waitingType) && (
+        <span className={`turn-corner-state ${canWin ? "winning" : ""}`}>
+          {canWin
+            ? "SIAP MENANG"
+            : `${waitingType!.toUpperCase()} · MENUNGGU KARTU KEMBAR`}
+        </span>
+      )}
       <div className="turn-timer-bar">
         <div className="turn-timer-fill" style={{ width: `${pct}%` }} />
       </div>
-      <span className="turn-timer-label">{left}s idle</span>
     </div>
   );
 }
@@ -172,8 +189,8 @@ function OpponentSeat({
         {player.handCount} kartu
         {showFaceUp ? " · terbuka" : ""}
       </div>
-      {player.isCeki && !showFaceUp && (
-        <span className="badge-ceki">CEKI!</span>
+      {player.waitingType && !showFaceUp && (
+        <span className="badge-ceki">{player.waitingType.toUpperCase()}!</span>
       )}
       <div className={`opp-cards ${showFaceUp ? "revealed" : ""}`}>
         {showFaceUp
@@ -466,17 +483,6 @@ export function GameTable({
       <FlyingCard fly={fly} onDone={onFlyDone} />
 
       <div className="status-bar">
-        <span className="status-turn">
-          <strong>{current?.name ?? "—"}</strong>
-          {myTurn ? " · Anda" : ""}
-        </span>
-        {!ended && (
-          <TurnTimer
-            deadlineAt={publicState.turnDeadlineAt}
-            timeoutSec={publicState.turnTimeoutSec ?? 20}
-            myTurn={myTurn}
-          />
-        )}
         <span className="status-phase hide-compact">
           {ended
             ? "Selesai"
@@ -499,6 +505,16 @@ export function GameTable({
         onDragEnd={handleDragEnd}
       >
         <div className="table">
+          {!ended && (
+            <TurnCornerIndicator
+              deadlineAt={publicState.turnDeadlineAt}
+              timeoutSec={publicState.turnTimeoutSec ?? 20}
+              myTurn={myTurn}
+              playerName={current?.name ?? "—"}
+              waitingType={current?.waitingType ?? null}
+              canWin={canWin}
+            />
+          )}
           {/* Arena: kiri 1 · atas 2 · kanan 1 · tengah piles · bawah = hand di luar */}
           <div className="table-arena">
             {renderSeat("top-left")}
@@ -563,7 +579,7 @@ export function GameTable({
                     className="ok win-btn-pulse"
                     onClick={onDeclareWin}
                   >
-                    Menang! (4 group)
+                    Menang!
                   </button>
                 )}
               </div>
@@ -575,13 +591,21 @@ export function GameTable({
 
         </div>
 
+        {privateView?.waitingType && !ended && (
+          <div className="win-ready-banner" role="status">
+            <div>
+              <strong>{privateView.waitingType.toUpperCase()}!</strong>
+              <span className="hint"> Menunggu kartu kembar untuk melengkapi soca.</span>
+            </div>
+          </div>
+        )}
+
         {canWin && (
           <div className="win-ready-banner" role="status">
             <div>
               <strong>Hand menang!</strong>
               <span className="hint">
-                {" "}
-                12 kartu = 4 group. Jangan buang — tekan Menang.
+                {" "}Kartu terakhir melengkapi medua menjadi soca. Jangan buang — tekan Menang.
               </span>
             </div>
             <button type="button" className="ok win-btn-pulse" onClick={onDeclareWin}>
@@ -708,9 +732,8 @@ export function GameTable({
 }
 
 function meldLabel(m: RevealedMeld): string {
-  if (m.kind === "frame") return `Rank ${m.key}`;
-  if (m.kind === "honor_exact") return "Honor ×3";
-  return "Honor rainbow";
+  if (m.kind === "soca") return "Soca";
+  return `Serigat · rank ${m.key}`;
 }
 
 function MeldGroupView({
@@ -728,7 +751,7 @@ function MeldGroupView({
     >
       <div className="meld-group-label">
         {meld.isWinningGroup ? (
-          <span className="meld-win-tag">Group penentu · 2 + 1 baru</span>
+          <span className="meld-win-tag">Soca penentu</span>
         ) : (
           <span>
             Group {index + 1} · {meldLabel(meld)}

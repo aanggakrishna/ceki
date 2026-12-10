@@ -545,13 +545,6 @@ html.force-landscape-portrait .play-shell {
   color: var(--cream);
 }
 
-.status-turn {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  max-width: 28%;
-}
-
 .status-action {
   opacity: 0.85;
   font-style: italic;
@@ -568,31 +561,78 @@ html.force-landscape-portrait .play-shell {
   flex-shrink: 0;
 }
 
-.turn-timer {
+.turn-corner {
   display: flex;
-  align-items: center;
-  gap: 0.3rem;
-  min-width: 0;
-  padding: 0.15rem 0.4rem;
-  border-radius: 999px;
-  background: rgba(0, 0, 0, 0.28);
-  border: 1px solid rgba(232, 195, 106, 0.2);
+  flex-direction: column;
+  gap: 0.22rem;
+  align-self: flex-end;
+  width: min(190px, 46%);
+  padding: 0.38rem 0.55rem;
+  margin-bottom: 0.3rem;
+  border-radius: 10px;
+  background: rgba(7, 25, 17, 0.82);
+  border: 1px solid rgba(232, 195, 106, 0.24);
+  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.2);
   flex-shrink: 0;
 }
 
-.turn-timer.mine {
+.turn-corner.mine {
   border-color: rgba(232, 195, 106, 0.55);
-  box-shadow: 0 0 10px rgba(232, 195, 106, 0.12);
+  box-shadow: 0 0 12px rgba(232, 195, 106, 0.16);
 }
 
-.turn-timer.urgent {
+.turn-corner.urgent {
   border-color: rgba(232, 93, 93, 0.7);
   background: rgba(120, 20, 20, 0.35);
   animation: timer-pulse 0.8s ease infinite;
 }
 
+.turn-corner-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.turn-corner-label {
+  color: var(--muted);
+  font-size: 0.62rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+}
+
+.turn-corner-time {
+  color: var(--cream);
+  font-size: 0.82rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.turn-corner-name {
+  overflow: hidden;
+  color: var(--cream);
+  font-size: 0.82rem;
+  line-height: 1.15;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.turn-corner-state {
+  overflow: hidden;
+  color: var(--gold);
+  font-size: 0.58rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.turn-corner-state.winning {
+  color: #b9f5cd;
+}
+
 .turn-timer-bar {
-  width: 36px;
+  width: 100%;
   height: 5px;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.12);
@@ -606,16 +646,8 @@ html.force-landscape-portrait .play-shell {
   transition: width 0.2s linear;
 }
 
-.turn-timer.urgent .turn-timer-fill {
+.turn-corner.urgent .turn-timer-fill {
   background: linear-gradient(90deg, #c04444, var(--danger));
-}
-
-.turn-timer-label {
-  font-size: clamp(0.65rem, 1.4vw, 0.78rem);
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  color: var(--cream);
-  white-space: nowrap;
 }
 
 @keyframes timer-pulse {

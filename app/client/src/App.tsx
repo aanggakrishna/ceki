@@ -641,7 +641,7 @@ export default function App() {
         <h1>Ceki</h1>
         <p>
           Kartu Ceki Bali — multiplayer realtime &amp; lawan bot offline.
-          Bentuk 4 group dari 12 kartu (frame rank sama lintas suit).
+          Bentuk soca (tiga kartu identik) dan serigat (tiga kartu satu frame). Menang dari mecari atau nyaga saat kartu kembar terakhir melengkapi tangan.
         </p>
       </div>
       <div className="panel stack" style={{ maxWidth: 420, margin: "0 auto 1rem" }}>

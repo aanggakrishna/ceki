@@ -1,5 +1,10 @@
 import { buildFullDeck, createRng, shuffle } from "./deck.js";
-import { findAllMeldPartition, isCekiHand, isWinningHand } from "./groups.js";
+import {
+  findAllMeldPartition,
+  getWaitingType,
+  isCekiHand,
+  isWinningHand,
+} from "./groups.js";
 import type {
   ActionResult,
   CardInstance,
@@ -266,24 +271,21 @@ export function applyAction(
         s.lastAction = `${actor.name} drew from stock`;
       }
       s.phase = "turn_must_discard";
-      // New 20s window to discard (or auto-win below)
+      // New 20s window to discard or declare the completed hand.
       s.turnDeadlineAt = Date.now() + TURN_TIMEOUT_MS;
-
-      // Auto-win when the 12th card completes 4 groups
-      if (isWinningHand(actor.hand)) {
-        s.winningCard = s.drawnCard ? { ...s.drawnCard } : null;
-        s.phase = "ended";
-        s.winnerId = actor.id;
-        s.drawnCard = null;
-        s.turnDeadlineAt = null;
-        s.lastAction = `${actor.name} wins!`;
-      }
       return { ok: true, state: s };
     }
 
     case "DISCARD": {
       if (s.phase !== "turn_must_discard") {
         return { ok: false, error: "Must draw first", state: s };
+      }
+      if (isWinningHand(actor.hand)) {
+        return {
+          ok: false,
+          error: "Declare the winning hand before discarding",
+          state: s,
+        };
       }
       const idx = actor.hand.findIndex(
         (c) => c.instanceId === action.instanceId
@@ -367,14 +369,6 @@ export function autoPlayIdleTurn(state: FullGameState): ActionResult {
     });
     if (!draw.ok) return draw;
     s = draw.state;
-    // Draw may auto-win (12-card complete hand)
-    if (s.phase === "ended") {
-      const next = cloneState(s);
-      if (!next.lastAction?.includes("wins")) {
-        next.lastAction = `${actor.name} auto-win (timeout)`;
-      }
-      return { ok: true, state: next };
-    }
   }
 
   if (s.phase !== "turn_must_discard") {
@@ -383,6 +377,17 @@ export function autoPlayIdleTurn(state: FullGameState): ActionResult {
 
   // After draw (or already must_discard): throw the card just obtained if possible
   const current = s.players[s.currentSeat]!;
+  if (isWinningHand(current.hand)) {
+    const win = applyAction(s, {
+      type: "DECLARE_WIN",
+      playerId: current.id,
+    });
+    if (!win.ok) return win;
+    const next = cloneState(win.state);
+    next.lastAction = `${actor.name} auto-win (timeout)`;
+    return { ok: true, state: next };
+  }
+
   const drawnId = s.drawnCard?.instanceId;
   let discardId =
     drawnId && current.hand.some((c) => c.instanceId === drawnId)
@@ -420,7 +425,7 @@ export function toPublicState(state: FullGameState): PublicGameState {
         state.players.map((p) => {
           const isWinner = p.id === state.winnerId;
           const melds = meldsForHand(p.hand, isWinner ? winId : null);
-          // Put winning group last so "2 + 1 baru" is easy to spot
+          // Put the group containing the completing card last.
           if (melds) {
             melds.sort((a, b) => Number(a.isWinningGroup) - Number(b.isWinningGroup));
           }
@@ -440,7 +445,7 @@ export function toPublicState(state: FullGameState): PublicGameState {
       kind: p.kind,
       seat: p.seat,
       handCount: p.hand.length,
-      isCeki: isCekiHand(p.hand),
+      waitingType: getWaitingType(p.hand),
       connected: p.connected,
     })),
     currentSeat: state.currentSeat,
@@ -479,6 +484,7 @@ export function toPrivateView(
       state.phase === "turn_must_discard" &&
       state.currentSeat === p.seat &&
       isWinningHand(p.hand),
+    waitingType: getWaitingType(p.hand),
   };
 }
 

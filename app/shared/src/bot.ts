@@ -59,7 +59,7 @@ export function botChooseAction(
   }
 
   if (state.phase === "turn_must_discard") {
-    // Win usually auto-triggers on DRAW; keep declare as fallback
+    // Declare a completed mecari/nyaga hand before discarding.
     if (isWinningHand(player.hand)) {
       return { type: "DECLARE_WIN", playerId };
     }

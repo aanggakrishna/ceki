@@ -38,6 +38,7 @@ export type GamePhase =
   | "ended";
 
 export type DrawSource = "stock" | "discard";
+export type WaitingType = "mecari" | "nyaga";
 
 export type RoomVisibility = "public" | "private";
 
@@ -62,7 +63,7 @@ export interface PublicGameState {
     kind: PlayerKind;
     seat: number;
     handCount: number;
-    isCeki: boolean;
+    waitingType: WaitingType | null;
     connected?: boolean;
   }>;
   currentSeat: number;
@@ -85,13 +86,13 @@ export interface PublicGameState {
   revealedHands: Record<string, CardInstance[]> | null;
   /** Melds for each player when ended (null entry = cannot cleanly group). */
   revealedMelds: Record<string, RevealedMeld[] | null> | null;
-  /** Card that completed the winner's last group (2 + 1 new). */
+  /** Card that completed the winner's medua pair into a soca. */
   winningCard: CardInstance | null;
 }
 
 /** Serializable meld for end-game UI. */
 export interface RevealedMeld {
-  kind: "frame" | "honor_exact" | "honor_rainbow";
+  kind: "soca" | "serigat";
   key: string;
   cards: CardInstance[];
   /** True if this group contains the completing card. */
@@ -102,6 +103,7 @@ export interface PrivateView {
   hand: CardInstance[];
   drawnCard: CardInstance | null;
   canDeclareWin: boolean;
+  waitingType: WaitingType | null;
 }
 
 export interface FullGameState {
@@ -121,7 +123,7 @@ export interface FullGameState {
   rngSeed: number;
   /** Epoch ms deadline for current phase of the turn (idle timeout). */
   turnDeadlineAt: number | null;
-  /** Card that completed the win (last draw that made 4 groups). */
+  /** Card drawn to complete a medua pair into a soca. */
   winningCard: CardInstance | null;
 }
 

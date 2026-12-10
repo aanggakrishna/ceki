@@ -1,9 +1,7 @@
 import { getCardDef } from "./deck.js";
-import type { CardInstance } from "./types.js";
+import type { CardInstance, WaitingType } from "./types.js";
 
-const HONOR_IDS = new Set(["old_thousand", "red_flower", "white_flower"]);
-
-export type MeldKind = "frame" | "honor_exact" | "honor_rainbow";
+export type MeldKind = "soca" | "serigat";
 
 export interface Meld {
   kind: MeldKind;
@@ -12,24 +10,15 @@ export interface Meld {
 }
 
 /**
- * Frame group: 3 cards with the same frameIndex/rank (any suits ban/sok/tong).
- * Honor exact: 3 copies of the same honor.
- * Honor rainbow: one of each honor type.
+ * Soca: three copies of the exact same card.
+ * Serigat: three non-identical cards sharing the same frame/rank.
  */
 export function canFormMeld(cards: CardInstance[]): Meld | null {
   if (cards.length !== 3) return null;
   const defs = cards.map((c) => getCardDef(c.cardId));
 
-  if (defs.every((d) => d.kind === "honor")) {
-    const ids = defs.map((d) => d.id);
-    if (ids[0] === ids[1] && ids[1] === ids[2]) {
-      return { kind: "honor_exact", cards, key: ids[0]! };
-    }
-    const set = new Set(ids);
-    if (set.size === 3 && [...HONOR_IDS].every((id) => set.has(id))) {
-      return { kind: "honor_rainbow", cards, key: "rainbow" };
-    }
-    return null;
+  if (cards.every((c) => c.cardId === cards[0]!.cardId)) {
+    return { kind: "soca", cards, key: cards[0]!.cardId };
   }
 
   if (defs.some((d) => d.kind === "honor")) return null;
@@ -40,19 +29,21 @@ export function canFormMeld(cards: CardInstance[]): Meld | null {
     frames[0] === frames[1] &&
     frames[1] === frames[2]
   ) {
-    return { kind: "frame", cards, key: String(frames[0]) };
+    return { kind: "serigat", cards, key: String(frames[0]) };
   }
   return null;
 }
 
-/** Try to partition hand into only complete melds of 3. */
-export function findAllMeldPartition(hand: CardInstance[]): Meld[] | null {
+function findMeldPartition(
+  hand: CardInstance[],
+  accept: (melds: Meld[]) => boolean
+): Meld[] | null {
   if (hand.length === 0) return [];
   if (hand.length % 3 !== 0) return null;
 
   const used = new Array(hand.length).fill(false);
 
-  function dfs(): Meld[] | null {
+  function dfs(melds: Meld[]): Meld[] | null {
     let start = -1;
     for (let i = 0; i < hand.length; i++) {
       if (!used[i]) {
@@ -60,7 +51,7 @@ export function findAllMeldPartition(hand: CardInstance[]): Meld[] | null {
         break;
       }
     }
-    if (start === -1) return [];
+    if (start === -1) return accept(melds) ? [...melds] : null;
 
     for (let j = start + 1; j < hand.length; j++) {
       if (used[j]) continue;
@@ -70,9 +61,9 @@ export function findAllMeldPartition(hand: CardInstance[]): Meld[] | null {
         const meld = canFormMeld(trio);
         if (!meld) continue;
         used[start] = used[j] = used[k] = true;
-        const rest = dfs();
+        const rest = dfs([...melds, meld]);
         if (rest) {
-          return [meld, ...rest];
+          return rest;
         }
         used[start] = used[j] = used[k] = false;
       }
@@ -80,25 +71,60 @@ export function findAllMeldPartition(hand: CardInstance[]): Meld[] | null {
     return null;
   }
 
-  return dfs();
+  return dfs([]);
 }
 
-/** True if all cards form complete melds (win with 12 cards = 4 melds). */
-export function isWinningHand(hand: CardInstance[]): boolean {
-  if (hand.length !== 12) return false;
-  return findAllMeldPartition(hand) != null;
+/** Find any complete partition of a hand into groups of three. */
+export function findAllMeldPartition(hand: CardInstance[]): Meld[] | null {
+  return findMeldPartition(hand, () => true);
 }
 
 /**
- * "Ceki" warning: 11 cards with 3 complete melds + 2 leftover.
+ * Find a traditional 11-card waiting hand:
+ * mecari = 1 soca + 2 serigat + one identical pair;
+ * nyaga = 2 soca + 1 serigat + one identical pair.
  */
-export function isCekiHand(hand: CardInstance[]): boolean {
-  if (hand.length !== 11) return false;
+export function getWaitingHand(
+  hand: CardInstance[]
+): { type: WaitingType; pairCardId: string } | null {
+  if (hand.length !== 11) return null;
   for (let i = 0; i < hand.length; i++) {
     for (let j = i + 1; j < hand.length; j++) {
+      if (hand[i]!.cardId !== hand[j]!.cardId) continue;
       const rest = hand.filter((_, idx) => idx !== i && idx !== j);
-      if (findAllMeldPartition(rest) != null) return true;
+      let waitingType: WaitingType | null = null;
+      const melds = findMeldPartition(rest, (candidate) => {
+        const socaCount = candidate.filter((meld) => meld.kind === "soca").length;
+        const serigatCount = candidate.filter((meld) => meld.kind === "serigat").length;
+        if (socaCount === 1 && serigatCount === 2) waitingType = "mecari";
+        else if (socaCount === 2 && serigatCount === 1) waitingType = "nyaga";
+        return waitingType !== null;
+      });
+      if (melds && waitingType) {
+        return { type: waitingType, pairCardId: hand[i]!.cardId };
+      }
     }
+  }
+  return null;
+}
+
+export function getWaitingType(hand: CardInstance[]): WaitingType | null {
+  return getWaitingHand(hand)?.type ?? null;
+}
+
+/** Compatibility helper for public opponent status. */
+export function isCekiHand(hand: CardInstance[]): boolean {
+  return getWaitingHand(hand) !== null;
+}
+
+/** A win completes the identical pair from a mecari/nyaga 11-card hand. */
+export function isWinningHand(hand: CardInstance[]): boolean {
+  if (hand.length !== 12) return false;
+  for (let i = 0; i < hand.length; i++) {
+    const lastCard = hand[i]!;
+    const beforeDraw = hand.filter((_, idx) => idx !== i);
+    const waiting = getWaitingHand(beforeDraw);
+    if (waiting?.pairCardId === lastCard.cardId) return true;
   }
   return false;
 }
