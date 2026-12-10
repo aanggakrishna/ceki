@@ -472,6 +472,8 @@ export function autoPlayIdleTurn(state: FullGameState): ActionResult {
 export function toPublicState(state: FullGameState): PublicGameState {
   const ended = state.phase === "ended";
   const winId = state.winningCard?.instanceId ?? null;
+  // Older persisted rooms may not contain discard piles yet.
+  const discardPiles = state.discardPiles ?? Object.fromEntries(state.players.map((p) => [p.id, []]));
 
   const revealedHands = ended
     ? Object.fromEntries(
@@ -509,8 +511,8 @@ export function toPublicState(state: FullGameState): PublicGameState {
     })),
     currentSeat: state.currentSeat,
     stockCount: state.stock.length,
-    discardPiles: Object.fromEntries(Object.entries(state.discardPiles).map(([id, cards]) => [id, cards.map((c) => ({ ...c }))])),
-    discardOrder: [...(state.discardOrder ?? Object.values(state.discardPiles).flat().map((card) => card.instanceId))],
+    discardPiles: Object.fromEntries(Object.entries(discardPiles).map(([id, cards]) => [id, (cards ?? []).map((c) => ({ ...c }))])),
+    discardOrder: [...(state.discardOrder ?? Object.values(discardPiles).flatMap((cards) => (cards ?? []).map((card) => card.instanceId)))],
     winnerId: state.winnerId,
     lastAction: state.lastAction,
     drawnCardVisible: state.phase === "turn_must_discard",
