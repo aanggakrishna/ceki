@@ -587,7 +587,7 @@ export function GameTable({
                     const pile = publicState.discardPiles[player.id] ?? [];
                     return <section className="discard-player-row" key={player.id}>
                       <div className="discard-player-heading"><strong>{player.name}{player.id === playerId ? " (Kamu)" : ""}</strong><span>{pile.length} kartu</span></div>
-                      {pile.length ? <div className="discard-small-cards">{pile.map((card, index) => <button type="button" className="discard-small-card" key={card.instanceId} title={canChooseSource && index === pile.length - 1 ? `Ambil buangan terakhir ${player.name}` : `${player.name} · buangan ${index + 1}`} disabled={!canChooseSource || index !== pile.length - 1} onClick={() => { void onDraw("discard", player.id); setShowDiscards(false); }}><CardView card={card} className="discard-small-card-art" />{index === pile.length - 1 && <small>TERATAS</small>}</button>)}</div> : <p className="discard-empty-row">Belum ada buangan.</p>}
+                      {pile.length ? <div className="discard-small-cards">{pile.map((card, index) => <button type="button" className="discard-small-card" key={card.instanceId} disabled={!canChooseSource || index !== pile.length - 1} onClick={() => { void onDraw("discard", player.id); setShowDiscards(false); }}><CardView card={card} className="discard-small-card-art" />{index === pile.length - 1 && <small>TERATAS</small>}</button>)}</div> : <p className="discard-empty-row">Belum ada buangan.</p>}
                     </section>;
                   })}
                 </div>

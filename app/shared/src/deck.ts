@@ -15,7 +15,10 @@ export const CARD_DEFS: CardDef[] = [
           primary: `${suit[0]!.toUpperCase()}${suit.slice(1)} ${rank}`,
           aliases: [],
         },
-        local_bali: { primary: `${suit}_${rank}`, aliases: [] },
+        local_bali: {
+          primary: `${suit[0]!.toUpperCase()}${suit.slice(1)} ${rank}`,
+          aliases: [],
+        },
         other: {},
       },
     }))

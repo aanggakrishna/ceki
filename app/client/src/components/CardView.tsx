@@ -1,4 +1,4 @@
-import { cardImagePath, type CardInstance } from "@ceki/shared";
+import { cardImagePath, getCardDef, type CardInstance } from "@ceki/shared";
 
 interface Props {
   card?: CardInstance | null;
@@ -36,12 +36,12 @@ export function CardView({
       className={`card ${selected ? "selected" : ""} ${className}`}
       onClick={onClick}
       style={style}
-      title={title ?? card.cardId}
+      title={title ?? getCardDef(card.cardId).names.local_bali.primary}
       role={onClick ? "button" : undefined}
     >
       <img
         src={cardImagePath(card.cardId)}
-        alt={card.cardId}
+        alt={getCardDef(card.cardId).names.local_bali.primary}
         draggable={false}
       />
     </div>
