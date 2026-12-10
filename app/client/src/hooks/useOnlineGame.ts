@@ -41,6 +41,7 @@ export function useOnlineGame() {
   const [error, setError] = useState<string | null>(null);
   const [publicRooms, setPublicRooms] = useState<PublicRoomInfo[]>([]);
   const [rejoining, setRejoining] = useState(false);
+  const [startCountdown, setStartCountdown] = useState<number | null>(null);
   const rejoinAttempted = useRef(false);
 
   const wireSocket = useCallback((socket: Socket) => {
@@ -62,6 +63,9 @@ export function useOnlineGame() {
     });
     socket.on("lobby:rooms", (rooms: PublicRoomInfo[]) => {
       setPublicRooms(Array.isArray(rooms) ? rooms : []);
+    });
+    socket.on("room:countdown", (remaining: number | null) => {
+      setStartCountdown(typeof remaining === "number" ? remaining : null);
     });
   }, []);
 
@@ -307,6 +311,7 @@ export function useOnlineGame() {
     setPrivateView(null);
     setPlayerId(null);
     setError(null);
+    setStartCountdown(null);
     clearOnlineSession();
     rejoinAttempted.current = true; // don't auto-rejoin after intentional leave
     const sock = socketRef.current;
@@ -333,6 +338,7 @@ export function useOnlineGame() {
     publicRooms,
     error,
     rejoining,
+    startCountdown,
     createRoom,
     joinRoom,
     rejoin,

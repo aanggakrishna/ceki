@@ -316,6 +316,75 @@ html.force-landscape-portrait .play-shell {
   grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
 }
 
+.home-screen { max-width: 960px; padding-top: clamp(1rem, 4vh, 3rem); }
+.home-hero { display:flex; align-items:center; justify-content:space-between; gap:2rem; text-align:left; padding:1.4rem 1.25rem 1.2rem; }
+.home-hero-copy { max-width:560px; }
+.home-eyebrow { display:block; color:var(--ok); font-size:.68rem; font-weight:900; letter-spacing:.18em; }
+.home-hero h1 { margin:.25rem 0 .45rem; font-size:clamp(3rem,8vw,5rem); text-transform:uppercase; letter-spacing:.08em; text-shadow:0 5px 30px rgba(232,195,106,.2); }
+.home-hero p { margin:0; max-width:34rem; line-height:1.6; }
+.home-card-fan { display:flex; align-items:center; padding:1rem 1.2rem 1.4rem 0; flex-shrink:0; }
+.home-card-fan .card { width:68px; height:146px; margin-left:-25px; border-color:rgba(255,255,255,.5); box-shadow:0 16px 28px rgba(0,0,0,.38); }
+.home-card-fan .card:first-child { transform:rotate(-14deg) translateY(9px); margin-left:0; }
+.home-card-fan .card:nth-child(2) { z-index:1; transform:rotate(0deg) translateY(-3px); }
+.home-card-fan .card:last-child { transform:rotate(14deg) translateY(9px); }
+.tutorial-entry-row { margin:.2rem 0 1rem; }
+.tutorial-entry { border-color:rgba(232,195,106,.28); }
+.home-name-panel { max-width:360px; margin:0 auto 1.25rem; padding:.9rem 1rem; }
+.home-name-panel .field { display:flex; align-items:center; gap:.75rem; }
+.home-name-panel .field label { margin:0; white-space:nowrap; }
+.home-name-panel input { max-width:220px; }
+.home-mode-card { position:relative; min-height:235px; padding:1.25rem; overflow:hidden; transition:transform .18s ease,border-color .18s ease,box-shadow .18s ease; }
+.home-mode-card:hover { transform:translateY(-3px); border-color:rgba(232,195,106,.5); box-shadow:0 18px 46px rgba(0,0,0,.38),0 0 30px rgba(232,195,106,.07); }
+.home-mode-card h2 { margin:.1rem 0 -.25rem; font-size:1.45rem; color:var(--cream); }
+.home-mode-card p { max-width:28rem; margin:0; line-height:1.55; }
+.mode-icon { position:absolute; top:1rem; right:1.2rem; color:rgba(232,195,106,.17); font-family:Georgia,serif; font-size:4.6rem; line-height:1; }
+.home-mode-card .home-eyebrow { font-size:.58rem; }
+.home-mode-button { display:flex; align-items:center; justify-content:space-between; gap:1rem; margin-top:auto; }
+.home-mode-button span { font-size:1.25rem; }
+.home-footnote { margin:1.25rem 0 0; text-align:center; font-size:.7rem; letter-spacing:.08em; }
+.online-lobby-hero { padding:1rem 1rem .5rem; }
+.online-lobby-hero h1 { font-size:2.4rem; }
+.online-entry-screen { max-width:960px; }
+.online-entry-hero { padding:1rem 1rem .8rem; text-align:left; }
+.online-entry-hero h1 { margin:.25rem 0; font-size:clamp(2rem,5vw,3rem); }
+.online-entry-hero p { margin:.25rem 0 .65rem; }
+.server-status { display:inline-flex; align-items:center; gap:.45rem; color:var(--muted); font-size:.72rem; }
+.server-status i { width:8px; height:8px; border-radius:50%; background:var(--gold-dim); }
+.server-status.is-online i { background:var(--ok); box-shadow:0 0 10px rgba(93,211,158,.65); }
+.online-public-rooms { margin-bottom:1rem; }
+.online-setup-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+.online-setup-card { border-color:rgba(232,195,106,.25); }
+.online-room-panel { width:min(560px,100%); margin:0 auto; }
+.share-actions { justify-content:center; }
+.share-actions button { flex:1; }
+.online-countdown-banner { display:flex; align-items:center; justify-content:center; gap:.8rem; padding:.8rem; border:1px solid rgba(232,195,106,.45); border-radius:14px; background:linear-gradient(110deg,rgba(232,195,106,.12),rgba(93,211,158,.08)); text-align:center; }
+.online-countdown-banner span { color:var(--muted); font-size:.64rem; font-weight:800; letter-spacing:.12em; }
+.online-countdown-banner strong { color:var(--gold); font:800 2.2rem/1 "Playfair Display",Georgia,serif; min-width:1.5ch; animation:timer-pulse .8s ease-in-out infinite; }
+.online-countdown-banner small { color:var(--cream); font-size:.75rem; }
+.invite-joining-screen { display:grid; place-items:center; }
+.invite-joining-card { width:min(440px,100%); padding:2rem 1.5rem; border:1px solid rgba(232,195,106,.28); border-radius:24px; background:linear-gradient(145deg,rgba(26,43,34,.98),rgba(13,25,18,.98)); box-shadow:var(--shadow); text-align:center; }
+.invite-joining-card h1 { margin:.5rem 0; color:var(--gold); font:700 1.8rem "Playfair Display",Georgia,serif; }
+.invite-joining-card p { color:var(--muted); }
+.countdown-number { display:grid; place-items:center; width:116px; height:116px; margin:1.25rem auto; border:2px solid rgba(232,195,106,.6); border-radius:50%; color:var(--gold); font:800 4rem/1 "Playfair Display",Georgia,serif; background:radial-gradient(circle,rgba(232,195,106,.15),transparent 70%); box-shadow:0 0 40px rgba(232,195,106,.16); animation:timer-pulse 1s ease-in-out infinite; }
+.invite-spinner { font-size:2.4rem; }
+
+@media (max-width:650px) {
+  .home-screen { padding:1rem .85rem 1.5rem; }
+  .home-hero { gap:.2rem; padding:1.1rem .4rem .9rem; }
+  .home-hero h1 { font-size:3.2rem; }
+  .home-hero p { font-size:.82rem; }
+  .home-card-fan { padding-right:.2rem; }
+  .home-card-fan .card { width:44px; height:95px; margin-left:-18px; }
+  .home-name-panel { max-width:none; }
+  .home-mode-card { min-height:205px; }
+  .online-setup-grid { grid-template-columns:1fr; }
+  .online-entry-hero { padding:.8rem .4rem; }
+  .online-entry-hero h1 { font-size:2.2rem; }
+  .online-countdown-banner { flex-wrap:wrap; gap:.35rem .65rem; }
+  .online-countdown-banner span { width:100%; }
+  .online-room-panel { padding:1rem; }
+}
+
 /* ── Game table ─────────────────────────────────────────── */
 .table-wrap {
   display: flex;

@@ -8,6 +8,7 @@ import { useOnlineGame } from "./hooks/useOnlineGame";
 import {
   buildRoomShareUrl,
   getRoomCodeFromUrl,
+  copyText,
   setRoomInUrl,
   shareRoomLink,
 } from "./lib/roomLink";
@@ -15,6 +16,7 @@ import {
 type Screen =
   | "home"
   | "offline-setup"
+  | "offline-countdown"
   | "offline-play"
   | "online-lobby"
   | "online-play"
@@ -32,7 +34,8 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
   const [roomName, setRoomName] = useState("");
   const [shareHint, setShareHint] = useState<string | null>(null);
   const [joiningLink, setJoiningLink] = useState(false);
-  /** Room code from ?room=… — wait for name confirm before join */
+  const [offlineCountdown, setOfflineCountdown] = useState<number | null>(null);
+  /** Room code from ?room=… — auto-join with the saved display name */
   const [pendingLinkCode, setPendingLinkCode] = useState<string | null>(() =>
     getRoomCodeFromUrl()
   );
@@ -100,18 +103,27 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
     window.setTimeout(() => setShareHint(null), 2500);
   }, []);
 
-  // Deep-link: ?room=ABCD → form nama dulu, baru join
-  // Skip if we're rejoining our own session to that room
+  const onCopyRoom = useCallback(async (code: string) => {
+    const ok = await copyText(buildRoomShareUrl(code));
+    setShareHint(ok ? "Link undangan disalin" : "Tidak bisa menyalin link");
+    window.setTimeout(() => setShareHint(null), 2500);
+  }, []);
+
   useEffect(() => {
-    if (linkScreenOpened.current) return;
-    if (online.inRoom || online.rejoining) return;
-    const code = getRoomCodeFromUrl();
-    if (!code) return;
-    linkScreenOpened.current = true;
-    setPendingLinkCode(code);
-    setJoinCode(code);
-    setScreen("join-link");
-  }, [online.inRoom, online.rejoining]);
+    if (screen !== "offline-countdown" || offlineCountdown == null) return;
+    if (offlineCountdown <= 0) {
+      void landscape.tryLockLandscape();
+      offline.start({ name, botCount });
+      setSelectedId(null);
+      setOfflineCountdown(null);
+      setScreen("offline-play");
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setOfflineCountdown((current) => current == null ? null : current - 1);
+    }, 1000);
+    return () => window.clearTimeout(timer);
+  }, [screen, offlineCountdown, landscape, offline, name, botCount]);
 
   const confirmJoinFromLink = useCallback(() => {
     const code = pendingLinkCode ?? getRoomCodeFromUrl();
@@ -131,6 +143,19 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
       }
     });
   }, [pendingLinkCode, name, online]);
+
+  // Room invitations join automatically using the saved display name.
+  useEffect(() => {
+    if (linkScreenOpened.current) return;
+    if (online.inRoom || online.rejoining || !online.connected) return;
+    const code = getRoomCodeFromUrl();
+    if (!code) return;
+    linkScreenOpened.current = true;
+    setPendingLinkCode(code);
+    setJoinCode(code);
+    setScreen("join-link");
+    confirmJoinFromLink();
+  }, [online.connected, online.inRoom, online.rejoining, confirmJoinFromLink]);
 
   const isOwner = useMemo(
     () =>
@@ -231,13 +256,14 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
     const shareUrl = code ? buildRoomShareUrl(code) : "";
     return (
       <div className="app-shell">
-        <div className="hero">
+        <div className="hero online-lobby-hero">
+          <span className="home-eyebrow">MEJA MULTIPLAYER</span>
           <h1>Room Online</h1>
           <p className={online.connected ? "" : "error-toast"}>
             {online.connected ? "Terhubung ke server" : "Menghubungkan…"}
           </p>
         </div>
-        <div className="panel stack" style={{ maxWidth: 440, margin: "0 auto" }}>
+        <div className="panel stack online-room-panel">
           <div style={{ textAlign: "center" }}>
             <div className="room-title-row">
               <strong>{ps.roomName || "Room"}</strong>
@@ -260,18 +286,27 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
                 value={shareUrl}
                 onFocus={(e) => e.target.select()}
               />
-              <div className="row" style={{ justifyContent: "center" }}>
+              <div className="row share-actions">
                 <button
                   type="button"
                   onClick={() => void onShareRoom(code, ps.roomName)}
                 >
-                  Share / salin link
+                  Bagikan undangan
                 </button>
+                <button type="button" className="secondary" onClick={() => void onCopyRoom(code)}>Salin link</button>
               </div>
               {shareHint && <p className="hint" style={{ textAlign: "center" }}>{shareHint}</p>}
               <p className="hint" style={{ textAlign: "center", margin: 0 }}>
                 Teman buka link → langsung masuk room ini.
               </p>
+            </div>
+          )}
+
+          {online.startCountdown != null && (
+            <div className="online-countdown-banner" role="status">
+              <span>PERMAINAN DIMULAI DALAM</span>
+              <strong>{online.startCountdown}</strong>
+              <small>Siapkan diri di meja!</small>
             </div>
           )}
 
@@ -294,14 +329,13 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
             {isOwner && (
               <button
                 type="button"
-                disabled={ps.players.length < 2}
+                disabled={ps.players.length < 2 || online.startCountdown != null}
                 onClick={() => {
                   void landscape.tryLockLandscape();
                   online.startRoom();
-                  setScreen("online-play");
                 }}
               >
-                Start game ({ps.players.length} pemain)
+                {online.startCountdown != null ? `Mulai dalam ${online.startCountdown}…` : `Mulai permainan (${ps.players.length})`}
               </button>
             )}
             {!isOwner && (
@@ -326,73 +360,32 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
     );
   }
 
-  // ── Join via share link (pilih nama dulu) ─────────────────
+  // ── Join via share link ───────────────────────────────────
   if (screen === "join-link" && pendingLinkCode && !online.inRoom) {
     return (
-      <div className="app-shell">
-        <div className="hero">
-          <h1>Join room</h1>
-          <p>
-            Undangan room{" "}
-            <strong className="room-code" style={{ fontSize: "1.2rem" }}>
-              {pendingLinkCode}
-            </strong>
-          </p>
-          <p className={online.connected ? "hint" : "error-toast"}>
-            {online.connected
-              ? "Isi nama Anda, lalu masuk room."
-              : "Menghubungkan ke server…"}
-          </p>
+      <div className="app-shell invite-joining-screen">
+        <div className="invite-joining-card">
+          <span className="home-eyebrow">UNDANGAN CEKI</span>
+          <div className="countdown-number invite-spinner">♣</div>
+          <h1>{joiningLink || (!shareHint && !online.error) ? "Masuk ke meja…" : "Tidak bisa masuk"}</h1>
+          <p>Room <strong>{pendingLinkCode}</strong>{name ? ` · sebagai ${name}` : ""}</p>
+          {(shareHint || online.error) && <p className="error-toast">{shareHint || online.error}</p>}
+          {!joiningLink && <button type="button" disabled={!online.connected} onClick={confirmJoinFromLink}>Coba masuk lagi</button>}
+          {joiningLink && <span className="hint">Menghubungkan ke room undangan secara otomatis…</span>}
         </div>
-        <div className="panel stack" style={{ maxWidth: 400, margin: "0 auto" }}>
-          <div className="field">
-            <label>Nama Anda</label>
-            <input
-              value={name}
-              onChange={(e) => saveName(e.target.value)}
-              maxLength={20}
-              placeholder="Nama di meja"
-              autoFocus
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && online.connected && !joiningLink) {
-                  confirmJoinFromLink();
-                }
-              }}
-            />
-          </div>
-          {(shareHint || online.error) && (
-            <p className="error-toast">{shareHint || online.error}</p>
-          )}
-          <div className="row">
-            <button
-              type="button"
-              disabled={
-                !online.connected ||
-                joiningLink ||
-                !(name || "").trim()
-              }
-              onClick={() => confirmJoinFromLink()}
-            >
-              {joiningLink ? "Masuk…" : "Masuk room"}
-            </button>
-            <button
-              type="button"
-              className="secondary"
-              disabled={joiningLink}
-              onClick={() => {
-                setPendingLinkCode(null);
-                setRoomInUrl(null);
-                setShareHint(null);
-                linkScreenOpened.current = false;
-                setScreen("home");
-              }}
-            >
-              Batal
-            </button>
-          </div>
-          <p className="hint">
-            Nama bisa diganti sebelum join. Disimpan untuk main berikutnya.
-          </p>
+      </div>
+    );
+  }
+
+  if (screen === "offline-countdown") {
+    return (
+      <div className="app-shell invite-joining-screen">
+        <div className="invite-joining-card countdown-card">
+          <span className="home-eyebrow">MEJA OFFLINE · LAWAN BOT</span>
+          <div className="countdown-number">{offlineCountdown ?? 10}</div>
+          <h1>Permainan dimulai</h1>
+          <p>Siapkan diri. Kartu akan dibagikan sebentar lagi.</p>
+          <button type="button" className="secondary" onClick={() => { setOfflineCountdown(null); setScreen("offline-setup"); }}>Batal</button>
         </div>
       </div>
     );
@@ -433,9 +426,8 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
               type="button"
               onClick={() => {
                 void landscape.tryLockLandscape();
-                offline.start({ name, botCount });
-                setSelectedId(null);
-                setScreen("offline-play");
+                setOfflineCountdown(10);
+                setScreen("offline-countdown");
               }}
             >
               Mulai
@@ -456,20 +448,19 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
   // ── Online lobby entry ────────────────────────────────────
   if (screen === "online-lobby" && !online.inRoom) {
     return (
-      <div className="app-shell">
-        <div className="hero">
-          <h1>Multiplayer</h1>
-          <p>
-            Room publik muncul di daftar. Atau bagikan link undangan. Server:{" "}
-            {online.connected ? "online" : "menghubungkan…"}
-          </p>
+      <div className="app-shell online-entry-screen">
+        <div className="hero online-entry-hero">
+          <span className="home-eyebrow">MEJA MULTIPLAYER</span>
+          <h1>Main Online</h1>
+          <p>Buat room untuk teman, atau bergabung ke meja publik yang sedang menunggu pemain.</p>
+          <span className={`server-status ${online.connected ? "is-online" : ""}`}><i />{online.connected ? "Server terhubung" : "Menghubungkan ke server…"}</span>
           {shareHint && (
             <p className="error-toast">{shareHint}</p>
           )}
         </div>
 
         {/* Public room browser */}
-        <div className="panel stack" style={{ marginBottom: "1rem" }}>
+        <div className="panel stack online-public-rooms">
           <div className="room-title-row">
             <h2 style={{ margin: 0 }}>Room publik</h2>
             <button
@@ -512,8 +503,8 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
           )}
         </div>
 
-        <div className="home-grid">
-          <div className="panel stack">
+        <div className="home-grid online-setup-grid">
+          <div className="panel stack online-setup-card">
             <h2>Buat room</h2>
             <div className="field">
               <label>Nama Anda</label>
@@ -576,7 +567,7 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
               Create room ({visibility === "public" ? "publik" : "private"})
             </button>
           </div>
-          <div className="panel stack">
+          <div className="panel stack online-setup-card">
             <h2>Join pakai kode</h2>
             <p className="hint">Untuk room private, atau join cepat dengan kode.</p>
             <div className="field">
@@ -635,22 +626,27 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
 
   // ── Home ──────────────────────────────────────────────────
   return (
-    <div className="app-shell">
-      <div className="hero">
-        <h1>Ceki</h1>
-        <p>
-          Kartu Ceki Bali — multiplayer realtime &amp; lawan bot offline.
-          Bentuk soca (tiga kartu identik) dan serigat (tiga kartu satu frame). Menang dari mecari atau nyaga saat kartu kembar terakhir melengkapi tangan.
-        </p>
+    <div className="app-shell home-screen">
+      <div className="hero home-hero">
+        <div className="home-hero-copy">
+          <span className="home-eyebrow">PERMAINAN KARTU BALI</span>
+          <h1>Ceki</h1>
+          <p>Atur strategi, bentuk soca dan serigat, lalu menangkan meja. Main sendiri melawan bot atau ajak teman lewat room online.</p>
+        </div>
+        <div className="home-card-fan" aria-hidden="true">
+          <CardView card={{ instanceId: "home-card-1", cardId: "ban_5" }} />
+          <CardView card={{ instanceId: "home-card-2", cardId: "sok_5" }} />
+          <CardView card={{ instanceId: "home-card-3", cardId: "red_flower" }} />
+        </div>
       </div>
       <div className="tutorial-entry-row">
         <button type="button" className="secondary tutorial-entry" onClick={onOpenTutorial}>
           <span aria-hidden="true">✦</span> Lihat tutorial permainan
         </button>
       </div>
-      <div className="panel stack" style={{ maxWidth: 420, margin: "0 auto 1rem" }}>
+      <div className="panel stack home-name-panel">
         <div className="field">
-          <label>Nama display</label>
+          <label>Nama pemain</label>
           <input
             value={name}
             onChange={(e) => saveName(e.target.value)}
@@ -659,27 +655,27 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
         </div>
       </div>
       <div className="home-grid">
-        <div className="panel stack">
-          <h2>Lawan Bot (Offline)</h2>
-          <p className="hint">
-            Main di browser tanpa server. 1–4 bot, 11 kartu, giliran jarum jam.
-          </p>
-          <button type="button" onClick={() => setScreen("offline-setup")}>
-            Main offline
+        <div className="panel stack home-mode-card offline-mode-card">
+          <span className="mode-icon" aria-hidden="true">♟</span>
+          <span className="home-eyebrow">LATIHAN &amp; SANTAI</span>
+          <h2>Lawan Bot</h2>
+          <p className="hint">Mulai cepat tanpa koneksi. Pilih jumlah bot dan asah strategi kapan saja.</p>
+          <button type="button" className="home-mode-button" onClick={() => setScreen("offline-setup")}>
+            Main offline <span aria-hidden="true">→</span>
           </button>
         </div>
-        <div className="panel stack">
-          <h2>Multiplayer Online</h2>
-          <p className="hint">
-            Create / join room. Owner start mulai 2 pemain (maks 5).
-          </p>
-          <button type="button" onClick={() => setScreen("online-lobby")}>
-            Main online
+        <div className="panel stack home-mode-card online-mode-card">
+          <span className="mode-icon" aria-hidden="true">♣</span>
+          <span className="home-eyebrow">AJAK TEMAN</span>
+          <h2>Main Online</h2>
+          <p className="hint">Buat room atau masuk dengan kode. Bagikan tautan agar teman langsung bergabung.</p>
+          <button type="button" className="home-mode-button" onClick={() => setScreen("online-lobby")}>
+            Buka meja online <span aria-hidden="true">→</span>
           </button>
         </div>
       </div>
-      <p className="hint" style={{ textAlign: "center", marginTop: 1.5 + "rem" }}>
-        Deck 120 kartu (30 jenis × 4) · ban / sok / tong + honor
+      <p className="hint home-footnote">
+        2–5 pemain · 120 kartu · Ceki Bali
       </p>
     </div>
   );

@@ -31,6 +31,8 @@ interface Room {
   /** Seat index when timer was armed — ignore stale firings */
   timerSeat: number | null;
   timerPhase: string | null;
+  startTimer: ReturnType<typeof setInterval> | null;
+  startDeadlineAt: number | null;
 }
 
 const rooms = new Map<string, Room>();
@@ -74,6 +76,9 @@ function broadcastLobby(io: Server): void {
 
 function emitRoom(io: Server, room: Room): void {
   const publicState = toPublicState(room.state);
+  const startCountdown = room.startDeadlineAt == null
+    ? null
+    : Math.max(1, Math.ceil((room.startDeadlineAt - Date.now()) / 1000));
   for (const [socketId, playerId] of room.sockets) {
     const privateView = toPrivateView(room.state, playerId);
     io.to(socketId).emit("game:sync", {
@@ -81,7 +86,14 @@ function emitRoom(io: Server, room: Room): void {
       private: privateView,
       playerId,
     });
+    io.to(socketId).emit("room:countdown", startCountdown);
   }
+}
+
+function clearStartCountdown(room: Room): void {
+  if (room.startTimer != null) clearInterval(room.startTimer);
+  room.startTimer = null;
+  room.startDeadlineAt = null;
 }
 
 function clearTurnTimer(room: Room): void {
@@ -222,6 +234,8 @@ io.on("connection", (socket) => {
         turnTimer: null,
         timerSeat: null,
         timerPhase: null,
+        startTimer: null,
+        startDeadlineAt: null,
       };
       rooms.set(code, room);
       socket.leave(LOBBY_CHANNEL);
@@ -352,15 +366,37 @@ io.on("connection", (socket) => {
       ack?.({ ok: false, error: "Only owner can start" });
       return;
     }
-    const result = startGame(room.state);
-    if (!result.ok) {
-      ack?.({ ok: false, error: result.error });
+    if (room.state.players.length < 2) {
+      ack?.({ ok: false, error: "Need at least 2 players" });
       return;
     }
-    room.state = result.state;
+    if (room.startDeadlineAt != null) {
+      ack?.({ ok: true });
+      return;
+    }
+    room.startDeadlineAt = Date.now() + 10_000;
+    let lastShown = 11;
+    const tick = () => {
+      const remaining = Math.max(0, Math.ceil((room.startDeadlineAt! - Date.now()) / 1000));
+      if (remaining !== lastShown) {
+        lastShown = remaining;
+        io.to(room.code).emit("room:countdown", remaining > 0 ? remaining : null);
+      }
+      if (remaining > 0) return;
+      clearStartCountdown(room);
+      const result = startGame(room.state);
+      if (!result.ok) {
+        emitRoom(io, room);
+        return;
+      }
+      room.state = result.state;
+      afterGameMutation(io, room);
+      broadcastLobby(io);
+    };
+    tick();
+    room.startTimer = setInterval(tick, 150);
     ack?.({ ok: true });
-    afterGameMutation(io, room);
-    broadcastLobby(io);
+    emitRoom(io, room);
   });
 
   socket.on(
@@ -520,6 +556,7 @@ function leaveCurrentRoom(
     // Keep mid-game room a bit for refresh; drop empty waiting rooms
     if (room.state.phase === "waiting" || room.state.phase === "ended") {
       clearTurnTimer(room);
+      clearStartCountdown(room);
       rooms.delete(room.code);
     }
     // Mid-game with 0 sockets: keep room in memory for rejoin (until process sleep)
