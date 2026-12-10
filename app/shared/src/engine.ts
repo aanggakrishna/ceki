@@ -1,6 +1,7 @@
 import { buildFullDeck, createRng, shuffle } from "./deck.js";
 import {
   findAllMeldPartition,
+  getWaitingHand,
   getWaitingType,
   isCekiHand,
   isWinningHand,
@@ -34,6 +35,7 @@ function cloneState(state: FullGameState): FullGameState {
     discardPiles: Object.fromEntries(Object.entries(state.discardPiles ?? Object.fromEntries(state.players.map((p) => [p.id, []]))).map(([id, cards]) => [id, cards.map((c) => ({ ...c }))])),
     discardOrder: [...(state.discardOrder ?? Object.values(state.discardPiles ?? {}).flat().map((card) => card.instanceId))],
     drawnCard: state.drawnCard ? { ...state.drawnCard } : null,
+    drawSource: state.drawSource ?? null,
     winningCard: state.winningCard ? { ...state.winningCard } : null,
   };
 }
@@ -81,6 +83,7 @@ export function createLobbyState(opts: {
     discardPiles: { [opts.ownerId]: [] },
     discardOrder: [],
     drawnCard: null,
+    drawSource: null,
     winnerId: null,
     lastAction: null,
     maxPlayers: opts.maxPlayers ?? 5,
@@ -161,6 +164,7 @@ export function startGame(state: FullGameState): ActionResult {
   s.discardPiles = Object.fromEntries(s.players.map((p) => [p.id, []]));
   s.discardOrder = [];
   s.drawnCard = null;
+  s.drawSource = null;
   s.winnerId = null;
   s.currentSeat = 0;
   s.phase = "turn_choose_source";
@@ -199,6 +203,7 @@ function playerById(state: FullGameState, id: string): Player | undefined {
 function advanceTurn(s: FullGameState, now = Date.now()): void {
   s.currentSeat = (s.currentSeat + 1) % s.players.length;
   s.drawnCard = null;
+  s.drawSource = null;
   s.phase = "turn_choose_source";
   s.turnDeadlineAt = now + TURN_TIMEOUT_MS;
 }
@@ -260,6 +265,7 @@ export function applyAction(
         const card = pile.pop()!;
         s.discardOrder = s.discardOrder.filter((id) => id !== card.instanceId);
         s.drawnCard = card;
+        s.drawSource = "discard";
         actor.hand.push(card);
         s.lastAction = `${actor.name} took discard`;
       } else {
@@ -280,6 +286,33 @@ export function applyAction(
         }
         const card = s.stock.pop()!;
         s.drawnCard = card;
+        s.drawSource = "stock";
+
+        // Nyaga players secretly observe opponents' stock draws and can cut in
+        // when the card completes their matching pair. Resolve clockwise from
+        // the drawer so simultaneous waits have deterministic turn priority.
+        const cutInWinner = s.players
+          .filter((player) => player.id !== actor.id)
+          .sort((a, b) => {
+            const clockwise = (seat: number) => (seat - actor.seat + s.players.length) % s.players.length;
+            return clockwise(a.seat) - clockwise(b.seat);
+          })
+          .find((player) => {
+            const waiting = getWaitingHand(player.hand);
+            return waiting?.type === "nyaga" && waiting.pairCardId === card.cardId;
+          });
+
+        if (cutInWinner) {
+          cutInWinner.hand.push(card);
+          s.winningCard = { ...card };
+          s.phase = "ended";
+          s.winnerId = cutInWinner.id;
+          s.drawnCard = null;
+          s.turnDeadlineAt = null;
+          s.lastAction = `${cutInWinner.name} wins by nyaga cut-in!`;
+          return { ok: true, state: s };
+        }
+
         actor.hand.push(card);
         s.lastAction = `${actor.name} drew from stock`;
       }
@@ -319,6 +352,7 @@ export function applyAction(
       (s.discardPiles[actor.id] ??= []).push(card!);
       s.discardOrder.push(card!.instanceId);
       s.drawnCard = null;
+      s.drawSource = null;
       s.lastAction = `${actor.name} discarded`;
       advanceTurn(s);
       return { ok: true, state: s };
@@ -340,6 +374,7 @@ export function applyAction(
       s.phase = "ended";
       s.winnerId = actor.id;
       s.drawnCard = null;
+      s.drawSource = null;
       s.turnDeadlineAt = null;
       s.lastAction = `${actor.name} wins!`;
       return { ok: true, state: s };
@@ -500,6 +535,17 @@ export function toPrivateView(
     drawnCard:
       state.currentSeat === p.seat && state.drawnCard
         ? { ...state.drawnCard }
+        : null,
+    observedStockDraw:
+      state.phase === "turn_must_discard" &&
+      state.drawSource === "stock" &&
+      state.currentSeat !== p.seat &&
+      getWaitingHand(p.hand)?.type === "nyaga" &&
+      state.drawnCard
+        ? {
+            card: { ...state.drawnCard },
+            playerName: state.players[state.currentSeat]?.name ?? "Pemain",
+          }
         : null,
     canDeclareWin:
       state.phase === "turn_must_discard" &&

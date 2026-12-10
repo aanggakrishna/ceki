@@ -709,6 +709,36 @@ html.force-landscape-portrait .play-shell {
   border-color: var(--gold);
 }
 
+.nyaga-cut-in-peek {
+  position: absolute;
+  z-index: 8;
+  top: 0.5rem;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  padding: 0.45rem 0.65rem;
+  border: 1px solid rgba(232, 195, 106, 0.75);
+  border-radius: 10px;
+  color: var(--cream);
+  background: rgba(7, 25, 17, 0.96);
+  box-shadow: 0 0 18px rgba(232, 195, 106, 0.35);
+  animation: take-cue-pulse 0.9s ease-in-out infinite;
+}
+
+.nyaga-cut-in-peek > div { display: flex; flex-direction: column; gap: 0.2rem; }
+.nyaga-cut-in-peek strong { color: var(--gold); font-size: 0.62rem; letter-spacing: 0.04em; white-space: nowrap; }
+.nyaga-cut-in-peek span { color: var(--muted); font-size: 0.66rem; white-space: nowrap; }
+.nyaga-peek-card { width: 30px; height: 54px; border-width: 1px; border-radius: 4px; }
+
+@media (max-width: 650px) {
+  .nyaga-cut-in-peek { top: 0.25rem; gap: 0.4rem; padding: 0.3rem 0.45rem; }
+  .nyaga-cut-in-peek strong { font-size: 0.5rem; }
+  .nyaga-cut-in-peek span { font-size: 0.56rem; }
+  .nyaga-peek-card { width: 23px; height: 42px; }
+}
+
 .turn-corner.urgent {
   border-color: rgba(232, 93, 93, 0.7);
   background: rgba(120, 20, 20, 0.35);

@@ -102,6 +102,8 @@ export interface RevealedMeld {
 export interface PrivateView {
   hand: CardInstance[];
   drawnCard: CardInstance | null;
+  /** Stock card visible only to other players currently nyaga. */
+  observedStockDraw: { card: CardInstance; playerName: string } | null;
   canDeclareWin: boolean;
   waitingType: WaitingType | null;
 }
@@ -114,6 +116,7 @@ export interface FullGameState {
   discardPiles: Record<string, CardInstance[]>;
   discardOrder: string[];
   drawnCard: CardInstance | null;
+  drawSource: DrawSource | null;
   winnerId: string | null;
   lastAction: string | null;
   maxPlayers: number;

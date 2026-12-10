@@ -517,6 +517,15 @@ export function GameTable({
               takeCue={canChooseSource}
             />
           )}
+          {privateView?.observedStockDraw && !ended && (
+            <div className="nyaga-cut-in-peek" role="status">
+              <div>
+                <strong>NYAGA · KARTU DECK TERBUKA</strong>
+                <span>{privateView.observedStockDraw.playerName} mengambil kartu ini</span>
+              </div>
+              <CardView card={privateView.observedStockDraw.card} className="nyaga-peek-card" />
+            </div>
+          )}
           {/* Arena: kiri 1 · atas 2 · kanan 1 · tengah piles · bawah = hand di luar */}
           <div className="table-arena">
             {renderSeat("top-left")}
