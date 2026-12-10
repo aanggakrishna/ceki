@@ -265,10 +265,10 @@ export function useOnlineGame() {
     );
   }, []);
 
-  const draw = useCallback((source: "stock" | "discard") => {
+  const draw = useCallback((source: "stock" | "discard", discardPlayerId?: string) => {
     socketRef.current?.emit(
       "game:draw",
-      { source },
+      { source, discardPlayerId },
       (res: { ok: boolean; error?: string }) => {
         if (!res?.ok) setError(res?.error ?? "Gagal draw");
         else setError(null);

@@ -106,7 +106,7 @@ describe("engine", () => {
     state = disc.state;
     expect(state.currentSeat).toBe(1);
     expect(state.phase).toBe("turn_choose_source");
-    expect(state.discard.length).toBe(1);
+    expect(Object.values(state.discardPiles).flat().length).toBe(1);
   });
 
   it("rejects start with one player", () => {
@@ -140,7 +140,7 @@ describe("engine", () => {
     // Turn advanced to next player after auto draw+discard
     expect(state.currentSeat).toBe(1);
     expect(state.players[0]!.hand.length).toBe(handBefore);
-    expect(state.discard.length).toBe(1);
+    expect(Object.values(state.discardPiles).flat().length).toBe(1);
     expect(state.lastAction).toContain("auto");
   });
 

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { RoomVisibility } from "@ceki/shared";
 import { GameTable } from "./components/GameTable";
+import { CardView } from "./components/CardView";
 import { useForceLandscape } from "./hooks/useForceLandscape";
 import { useOfflineGame } from "./hooks/useOfflineGame";
 import { useOnlineGame } from "./hooks/useOnlineGame";
@@ -19,7 +20,7 @@ type Screen =
   | "online-play"
   | "join-link";
 
-export default function App() {
+function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
   const [screen, setScreen] = useState<Screen>("home");
   const [name, setName] = useState(
     () => localStorage.getItem("ceki-name") || "Pemain"
@@ -165,14 +166,13 @@ export default function App() {
           selectedId={selectedId}
           onSelect={setSelectedId}
           onReorder={(order) => void offline.act({ type: "REORDER_HAND", order })}
-          onDraw={(source) => void offline.act({ type: "DRAW", source })}
+          onDraw={(source, discardPlayerId) => void offline.act({ type: "DRAW", source, discardPlayerId })}
           onDiscard={(instanceId) => {
             const id = instanceId ?? selectedId;
             if (!id) return;
             void offline.act({ type: "DISCARD", instanceId: id });
             setSelectedId(null);
           }}
-          onDeclareWin={() => void offline.act({ type: "DECLARE_WIN" })}
           onLeave={() => {
             offline.stop();
             setSelectedId(null);
@@ -209,7 +209,6 @@ export default function App() {
             online.discard(id);
             setSelectedId(null);
           }}
-          onDeclareWin={online.declareWin}
           onLeave={() => {
             leaveOnline();
             setScreen("home");
@@ -644,6 +643,11 @@ export default function App() {
           Bentuk soca (tiga kartu identik) dan serigat (tiga kartu satu frame). Menang dari mecari atau nyaga saat kartu kembar terakhir melengkapi tangan.
         </p>
       </div>
+      <div className="tutorial-entry-row">
+        <button type="button" className="secondary tutorial-entry" onClick={onOpenTutorial}>
+          <span aria-hidden="true">✦</span> Lihat tutorial permainan
+        </button>
+      </div>
       <div className="panel stack" style={{ maxWidth: 420, margin: "0 auto 1rem" }}>
         <div className="field">
           <label>Nama display</label>
@@ -679,4 +683,130 @@ export default function App() {
       </p>
     </div>
   );
+}
+
+const TUTORIAL_SLIDES = [
+  {
+    eyebrow: "SELAMAT DATANG DI MEJA",
+    title: "Ayo kenalan dengan Ceki",
+    body: "Susun kartu, baca buangan, dan tunggu satu kartu yang melengkapi tanganmu. Tutorial singkat ini akan membawamu dari awal sampai siap menang.",
+    visual: "table",
+    note: "Bisa dimainkan offline melawan bot atau online bersama teman.",
+  },
+  {
+    eyebrow: "KENALI KOMBINASI",
+    title: "Bangun soca dan serigat",
+    body: "Soca adalah tiga kartu dengan gambar yang sama persis. Serigat adalah tiga kartu berbeda yang berada pada frame yang sama. Keduanya jadi fondasi tangan Ceki.",
+    visual: "melds",
+    note: "Kartu honor hanya bisa membentuk soca.",
+  },
+  {
+    eyebrow: "SUSUN 11 KARTU",
+    title: "Bentuk mecari atau nyaga",
+    body: "Saat punya 11 kartu, susun tiga kelompok dan satu pasang kartu kembar. Mecari terdiri dari 1 soca + 2 serigat; nyaga terdiri dari 2 soca + 1 serigat.",
+    visual: "waiting",
+    note: "Indikator mecari atau nyaga akan muncul saat tanganmu sudah siap.",
+  },
+  {
+    eyebrow: "GILIRANMU",
+    title: "Ambil satu, buang satu",
+    body: "Pilih kartu dari deck atau ambil kartu teratas dari buangan pemain mana pun. Setelah itu, buang satu kartu untuk meneruskan giliran. Perhatikan countdown di meja.",
+    visual: "turn",
+    note: "Kamu hanya dapat mengambil buangan teratas saat giliran memilih sumber.",
+  },
+  {
+    eyebrow: "MEJA YANG BISA DIATUR",
+    title: "Geser kartu buangan",
+    body: "Buangan tersusun di sisi kanan setiap pemain. Kamu dan pemain lain dapat menggeser kartu satu per satu di area meja; posisi kartu terlihat sama bagi semua pemain.",
+    visual: "discard",
+    note: "Kartu buangan tidak bisa digeser keluar dari area permainan.",
+  },
+  {
+    eyebrow: "SAATNYA MENANG",
+    title: "Lengkapi pasanganmu",
+    body: "Ambil kartu yang sama persis dengan pasangan di tanganmu. Kartu itu melengkapi soca dan membuat tangan menang berisi 12 kartu.",
+    visual: "win",
+    note: "Kartu yang melengkapi pasanganmu langsung mengakhiri permainan. Selamat bermain!",
+  },
+];
+
+function TutorialVisual({ kind }: { kind: string }) {
+  if (kind === "melds") return (
+    <div className="tutorial-visual tutorial-melds" aria-hidden="true">
+      <div className="tutorial-group"><CardView card={{ instanceId: "guide-soca-1", cardId: "ban_5" }} className="tutorial-real-card" /><CardView card={{ instanceId: "guide-soca-2", cardId: "ban_5" }} className="tutorial-real-card" /><CardView card={{ instanceId: "guide-soca-3", cardId: "ban_5" }} className="tutorial-real-card" /><b>SOCA</b></div>
+      <div className="tutorial-group"><CardView card={{ instanceId: "guide-serigat-1", cardId: "ban_5" }} className="tutorial-real-card" /><CardView card={{ instanceId: "guide-serigat-2", cardId: "sok_5" }} className="tutorial-real-card" /><CardView card={{ instanceId: "guide-serigat-3", cardId: "tong_5" }} className="tutorial-real-card" /><b>SERIGAT</b></div>
+    </div>
+  );
+  if (kind === "waiting") return (
+    <div className="tutorial-visual tutorial-waiting" aria-hidden="true">
+      <div className="tutorial-pills"><span>1 SOCA</span><span>2 SERIGAT</span></div>
+      <div className="tutorial-pair"><CardView card={{ instanceId: "guide-pair-1", cardId: "red_flower" }} className="tutorial-real-card" /><CardView card={{ instanceId: "guide-pair-2", cardId: "red_flower" }} className="tutorial-real-card" /><i>+ 1 kartu kembar</i></div>
+      <strong>MECARI</strong>
+    </div>
+  );
+  if (kind === "turn") return (
+    <div className="tutorial-visual tutorial-turn" aria-hidden="true">
+      <div className="tutorial-deck"><CardView faceDown className="tutorial-real-card" /><small>DECK</small></div><span className="tutorial-arrow">→</span>
+      <div className="tutorial-hand-card"><CardView card={{ instanceId: "guide-turn-draw", cardId: "sok_4" }} className="tutorial-real-card" /><small>AMBIL</small></div><span className="tutorial-arrow">→</span>
+      <div className="tutorial-discard"><CardView card={{ instanceId: "guide-turn-discard", cardId: "tong_7" }} className="tutorial-real-card" /><small>BUANG</small></div>
+    </div>
+  );
+  if (kind === "discard") return (
+    <div className="tutorial-visual tutorial-discard-demo" aria-hidden="true">
+      <span className="tutorial-seat">PEMAIN</span><span className="tutorial-drag-arrow">↘</span>
+      <span className="tutorial-card-back"><CardView card={{ instanceId: "guide-discard-one", cardId: "ban_3" }} className="tutorial-real-card" /></span><span className="tutorial-card-back card-back-two"><CardView card={{ instanceId: "guide-discard-two", cardId: "white_flower" }} className="tutorial-real-card" /></span>
+      <span className="tutorial-bounded">AREA MEJA</span>
+    </div>
+  );
+  if (kind === "win") return (
+    <div className="tutorial-visual tutorial-win" aria-hidden="true">
+      <div className="tutorial-winning-cards"><CardView card={{ instanceId: "guide-win-one", cardId: "sok_8" }} className="tutorial-real-card" /><CardView card={{ instanceId: "guide-win-two", cardId: "sok_8" }} className="tutorial-real-card" /><CardView card={{ instanceId: "guide-win-three", cardId: "sok_8" }} className="tutorial-real-card" /></div>
+      <strong>SOCA LENGKAP!</strong><span className="tutorial-win-spark">✦</span>
+    </div>
+  );
+  return (
+    <div className="tutorial-visual tutorial-table-demo" aria-hidden="true">
+      <span className="demo-seat demo-seat-top">PEMAIN</span><span className="demo-seat demo-seat-left">PEMAIN</span>
+      <span className="demo-seat demo-seat-right">PEMAIN</span><div className="demo-center"><CardView card={{ instanceId: "guide-table-card", cardId: "ban_2" }} className="tutorial-real-card" /><small>MEJA CEKI</small></div>
+      <span className="demo-seat demo-seat-bottom">KAMU</span>
+    </div>
+  );
+}
+
+function TutorialOverlay({ onClose }: { onClose: () => void }) {
+  const [index, setIndex] = useState(0);
+  const slide = TUTORIAL_SLIDES[index]!;
+  const last = index === TUTORIAL_SLIDES.length - 1;
+  useEffect(() => {
+    const keydown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+      if (event.key === "ArrowRight") setIndex((i) => Math.min(TUTORIAL_SLIDES.length - 1, i + 1));
+      if (event.key === "ArrowLeft") setIndex((i) => Math.max(0, i - 1));
+    };
+    window.addEventListener("keydown", keydown);
+    return () => window.removeEventListener("keydown", keydown);
+  }, [onClose]);
+  return (
+    <div className="tutorial-backdrop" role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <section className="tutorial-modal" role="dialog" aria-modal="true" aria-labelledby="tutorial-title" aria-describedby="tutorial-body">
+        <div className="tutorial-topline"><span className="tutorial-brand"><i>♣</i> CEKI <small>· PANDUAN PEMAIN</small></span><button className="tutorial-close" type="button" onClick={onClose} aria-label="Lewati tutorial">×</button></div>
+        <div className="tutorial-content" key={index}>
+          <div className="tutorial-copy"><span className="tutorial-eyebrow">{slide.eyebrow}</span><h2 id="tutorial-title">{slide.title}</h2><p id="tutorial-body">{slide.body}</p><div className="tutorial-note"><span>✦</span>{slide.note}</div></div>
+          <TutorialVisual kind={slide.visual} />
+        </div>
+        <div className="tutorial-footer"><div className="tutorial-progress" aria-label={`Slide ${index + 1} dari ${TUTORIAL_SLIDES.length}`}><div className="tutorial-dots">{TUTORIAL_SLIDES.map((item, i) => <button key={item.title} type="button" className={i === index ? "active" : i < index ? "complete" : ""} onClick={() => setIndex(i)} aria-label={`Buka slide ${i + 1}`} />)}</div><span>{String(index + 1).padStart(2, "0")} <i>/</i> {String(TUTORIAL_SLIDES.length).padStart(2, "0")}</span></div>
+          <div className="tutorial-actions"><button type="button" className="tutorial-skip" onClick={onClose}>Lewati tutorial</button><button type="button" className="tutorial-back" disabled={index === 0} onClick={() => setIndex((i) => i - 1)}>← <span>Kembali</span></button><button type="button" className="tutorial-next" onClick={() => last ? onClose() : setIndex((i) => i + 1)}>{last ? "Mulai bermain" : "Lanjut"}<span>{last ? "✦" : "→"}</span></button></div>
+        </div>
+      </section>
+    </div>
+  );
+}
+
+export default function App() {
+  const [tutorialOpen, setTutorialOpen] = useState(() => localStorage.getItem("ceki-tutorial-seen") !== "true");
+  const closeTutorial = useCallback(() => {
+    localStorage.setItem("ceki-tutorial-seen", "true");
+    setTutorialOpen(false);
+  }, []);
+  return <><AppContent onOpenTutorial={() => setTutorialOpen(true)} />{tutorialOpen && <TutorialOverlay onClose={closeTutorial} />}</>;
 }

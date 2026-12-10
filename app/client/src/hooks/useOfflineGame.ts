@@ -28,6 +28,7 @@ export type VisibleAction = {
   kind: "draw_stock" | "draw_discard" | "discard" | "win";
   instanceId?: string;
   cardId?: string;
+  discardPlayerId?: string;
 };
 
 export function useOfflineGame() {
@@ -92,6 +93,7 @@ export function useOfflineGame() {
           ? {
               playerId: action.playerId,
               kind: action.source === "stock" ? "draw_stock" : "draw_discard",
+              discardPlayerId: action.discardPlayerId,
             }
           : action.type === "DISCARD"
             ? {
@@ -262,7 +264,7 @@ export function useOfflineGame() {
   const act = useCallback(
     async (
       action:
-        | { type: "DRAW"; source: "stock" | "discard" }
+        | { type: "DRAW"; source: "stock" | "discard"; discardPlayerId?: string }
         | { type: "DISCARD"; instanceId: string }
         | { type: "DECLARE_WIN" }
         | { type: "REORDER_HAND"; order: string[] }
@@ -293,7 +295,7 @@ export function useOfflineGame() {
 
       const fullAction: GameAction =
         action.type === "DRAW"
-          ? { type: "DRAW", source: action.source, playerId: HUMAN_ID }
+          ? { type: "DRAW", source: action.source, discardPlayerId: action.discardPlayerId, playerId: HUMAN_ID }
           : action.type === "DISCARD"
             ? {
                 type: "DISCARD",

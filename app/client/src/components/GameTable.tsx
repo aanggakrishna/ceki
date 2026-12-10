@@ -49,9 +49,8 @@ interface Props {
   selectedId: string | null;
   onSelect: (id: string | null) => void;
   onReorder: (order: string[]) => void;
-  onDraw: (source: "stock" | "discard") => void | Promise<void>;
+  onDraw: (source: "stock" | "discard", discardPlayerId?: string) => void | Promise<void>;
   onDiscard: (instanceId?: string) => void | Promise<void>;
-  onDeclareWin: () => void;
   onLeave: () => void;
   error?: string | null;
   busy?: boolean;
@@ -84,14 +83,14 @@ function TurnCornerIndicator({
   myTurn,
   playerName,
   waitingType,
-  canWin,
+  takeCue,
 }: {
   deadlineAt: number | null | undefined;
   timeoutSec: number;
   myTurn: boolean;
   playerName: string;
   waitingType: WaitingType | null;
-  canWin: boolean;
+  takeCue: boolean;
 }) {
   const [left, setLeft] = useState(0);
 
@@ -115,7 +114,7 @@ function TurnCornerIndicator({
 
   return (
     <div
-      className={`turn-corner ${urgent ? "urgent" : ""} ${myTurn ? "mine" : ""}`}
+      className={`turn-corner ${urgent ? "urgent" : ""} ${myTurn ? "mine" : ""} ${takeCue ? "take-cue-turn" : ""}`}
       aria-label={`Giliran ${playerName}, tersisa ${left} detik`}
     >
       <div className="turn-corner-head">
@@ -123,11 +122,9 @@ function TurnCornerIndicator({
         <span className="turn-corner-time">{left}s</span>
       </div>
       <strong className="turn-corner-name">{playerName}</strong>
-      {(canWin || waitingType) && (
-        <span className={`turn-corner-state ${canWin ? "winning" : ""}`}>
-          {canWin
-            ? "SIAP MENANG"
-            : `${waitingType!.toUpperCase()} · MENUNGGU KARTU KEMBAR`}
+      {waitingType && (
+        <span className="turn-corner-state">
+          {`${waitingType.toUpperCase()} · MENUNGGU KARTU KEMBAR`}
         </span>
       )}
       <div className="turn-timer-bar">
@@ -138,6 +135,7 @@ function TurnCornerIndicator({
 }
 
 /** Place opponents clockwise from the local player: left → top → right. */
+
 function assignOpponentSlots(
   opponentsClockwise: PublicPlayer[]
 ): Array<{ player: PublicPlayer; slot: SeatSlot }> {
@@ -214,7 +212,6 @@ export function GameTable({
   onReorder,
   onDraw,
   onDiscard,
-  onDeclareWin,
   onLeave,
   error,
   busy,
@@ -228,6 +225,7 @@ export function GameTable({
   const [fly, setFly] = useState<FlyPayload | null>(null);
   const flyWaiters = useRef<Map<string, () => void>>(new Map());
   const [dragId, setDragId] = useState<string | null>(null);
+  const [showDiscards, setShowDiscards] = useState(false);
   const prevPublic = useRef<PublicGameState | null>(null);
   /** Only play table fly FX when lastAction actually changes (not on reorder/sync). */
   const prevLastAction = useRef<string | null | undefined>(undefined);
@@ -263,8 +261,12 @@ export function GameTable({
     myTurn && publicState.phase === "turn_choose_source" && !busy;
   const canDiscard =
     myTurn && publicState.phase === "turn_must_discard" && !busy;
-  // Win must never be blocked by bot "busy" flicker after draw
-  const canWin = Boolean(privateView?.canDeclareWin);
+  const discardCount = Object.values(publicState.discardPiles).reduce((sum, pile) => sum + pile.length, 0);
+  const discardCardsById = new Map(Object.values(publicState.discardPiles).flat().map((card) => [card.instanceId, card]));
+  const discardOrder = publicState.discardOrder.filter((id) => discardCardsById.has(id));
+  for (const id of discardCardsById.keys()) if (!discardOrder.includes(id)) discardOrder.push(id);
+  const latestDiscardId = discardOrder.at(-1);
+  const latestDiscard = latestDiscardId ? discardCardsById.get(latestDiscardId) : undefined;
 
   const current = publicState.players.find(
     (p) => p.seat === publicState.currentSeat
@@ -307,7 +309,7 @@ export function GameTable({
           spin: isSelf ? -6 : 12,
         });
       } else if (action.kind === "draw_discard") {
-        const top = publicState.discardTop;
+        const top = action.discardPlayerId ? publicState.discardPiles[action.discardPlayerId]?.at(-1) : null;
         await playFly({
           from: rectOf(discardRef.current),
           to: isSelf
@@ -336,7 +338,7 @@ export function GameTable({
       }
     });
     return () => setBeforeAction(null);
-  }, [setBeforeAction, playFly, playerId, publicState.discardTop]);
+  }, [setBeforeAction, playFly, playerId, publicState.discardPiles]);
 
   useEffect(() => {
     if (setBeforeAction) {
@@ -397,7 +399,7 @@ export function GameTable({
           to: isSelf
             ? handTargetRect(handRef.current)
             : seatTargetRect(seatEl),
-          card: prev.discardTop,
+          card: Object.values(prev.discardPiles).flat().find((c) => !Object.values(publicState.discardPiles).flat().some((next) => next.instanceId === c.instanceId)) ?? null,
           faceDown: false,
           durationMs: FLY_MS,
         });
@@ -407,7 +409,7 @@ export function GameTable({
             ? handTargetRect(handRef.current)
             : seatTargetRect(seatEl),
           to: rectOf(discardRef.current),
-          card: publicState.discardTop,
+          card: publicState.discardPiles[actorPlayer.id]?.at(-1) ?? null,
           faceDown: !isSelf,
           durationMs: FLY_MS,
         });
@@ -441,7 +443,7 @@ export function GameTable({
 
     if (over.id === DISCARD_ZONE) {
       // Don't allow discard when hand is already a winning hand
-      if (canDiscard && !canWin) {
+      if (canDiscard) {
         void onDiscard(activeId);
         onSelect(null);
       }
@@ -489,7 +491,7 @@ export function GameTable({
             : publicState.phase === "turn_choose_source"
               ? "Ambil kartu"
               : publicState.phase === "turn_must_discard"
-                ? "Buang / Menang"
+                ? "Buang kartu"
                 : publicState.phase}
         </span>
         <span className="status-action hide-compact">{publicState.lastAction}</span>
@@ -512,7 +514,7 @@ export function GameTable({
               myTurn={myTurn}
               playerName={current?.name ?? "—"}
               waitingType={current?.waitingType ?? null}
-              canWin={canWin}
+              takeCue={canChooseSource}
             />
           )}
           {/* Arena: kiri 1 · atas 2 · kanan 1 · tengah piles · bawah = hand di luar */}
@@ -524,7 +526,7 @@ export function GameTable({
 
             <div className="slot slot-center">
               <div className="center-piles">
-                <div className="pile" ref={stockRef}>
+                <div className={`pile ${canChooseSource ? "take-cue" : ""}`} ref={stockRef}>
                   <label>Deck ({publicState.stockCount})</label>
                   <div className="pile-stack">
                     <CardView faceDown className="pile-card pile-shadow" />
@@ -533,7 +535,7 @@ export function GameTable({
                   {!ended && (
                     <button
                       type="button"
-                      className="pile-btn"
+                      className={`pile-btn ${canChooseSource ? "take-cue-button" : ""}`}
                       disabled={!canChooseSource}
                       onClick={() => void onDraw("stock")}
                     >
@@ -543,51 +545,47 @@ export function GameTable({
                 </div>
 
                 <DiscardDropZone active={canDiscard && !ended}>
-                  <label>Buangan ({publicState.discardCount})</label>
-                  <div ref={discardRef} className="pile-stack">
-                    {publicState.discardTop ? (
-                      <CardView
-                        card={publicState.discardTop}
-                        className="pile-card"
-                      />
+                  <label>Buangan ({discardCount})</label>
+                  <button type="button" className="pile-btn discard-inspect-button" onClick={() => setShowDiscards(true)}>
+                    Lihat per pemain
+                  </button>
+                  <div ref={discardRef} className={`pile-stack ${canChooseSource ? "take-cue" : ""}`}>
+                    {latestDiscard ? (
+                      <button type="button" className="discard-main-card" disabled={!canChooseSource} onClick={() => void onDraw("discard")} aria-label="Ambil buangan terbaru">
+                        <CardView card={latestDiscard} className="pile-card" />
+                      </button>
                     ) : (
-                      <div className="card pile-card pile-empty">
-                        <span>Kosong</span>
-                      </div>
+                      <div className="discard-pile-placeholder"><span>Kartu buangan</span></div>
                     )}
                   </div>
-                  {!ended && (
-                    <button
-                      type="button"
-                      className="pile-btn"
-                      disabled={!canChooseSource || !publicState.discardTop}
-                      onClick={() => void onDraw("discard")}
-                    >
-                      Ambil
-                    </button>
-                  )}
                   {canDiscard && !ended && (
                     <span className="drop-hint">↓ Lepas di sini untuk buang</span>
                   )}
                 </DiscardDropZone>
               </div>
 
-              <div className="actions">
-                {canWin && (
-                  <button
-                    type="button"
-                    className="ok win-btn-pulse"
-                    onClick={onDeclareWin}
-                  >
-                    Menang!
-                  </button>
-                )}
-              </div>
               {error && <p className="error-toast">{error}</p>}
             </div>
 
             {renderSeat("right")}
           </div>
+          {showDiscards && (
+            <div className="discard-modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setShowDiscards(false); }}>
+              <section className="discard-modal" role="dialog" aria-modal="true" aria-labelledby="discard-modal-title">
+                <header><div><span>RIWAYAT MEJA</span><h2 id="discard-modal-title">Buangan per pemain</h2></div><button type="button" className="discard-modal-close" onClick={() => setShowDiscards(false)} aria-label="Tutup">×</button></header>
+                <div className="discard-player-list">
+                  {publicState.players.map((player) => {
+                    const pile = publicState.discardPiles[player.id] ?? [];
+                    return <section className="discard-player-row" key={player.id}>
+                      <div className="discard-player-heading"><strong>{player.name}{player.id === playerId ? " (Kamu)" : ""}</strong><span>{pile.length} kartu</span></div>
+                      {pile.length ? <div className="discard-small-cards">{pile.map((card, index) => <button type="button" className="discard-small-card" key={card.instanceId} title={canChooseSource && index === pile.length - 1 ? `Ambil buangan terakhir ${player.name}` : `${player.name} · buangan ${index + 1}`} disabled={!canChooseSource || index !== pile.length - 1} onClick={() => { void onDraw("discard", player.id); setShowDiscards(false); }}><CardView card={card} className="discard-small-card-art" />{index === pile.length - 1 && <small>TERATAS</small>}</button>)}</div> : <p className="discard-empty-row">Belum ada buangan.</p>}
+                    </section>;
+                  })}
+                </div>
+                <footer>{canChooseSource ? "Pilih kartu teratas untuk mengambilnya." : "Kartu buangan bisa dilihat kapan saja."}<button type="button" className="secondary" onClick={() => setShowDiscards(false)}>Tutup</button></footer>
+              </section>
+            </div>
+          )}
 
         </div>
 
@@ -600,20 +598,6 @@ export function GameTable({
           </div>
         )}
 
-        {canWin && (
-          <div className="win-ready-banner" role="status">
-            <div>
-              <strong>Hand menang!</strong>
-              <span className="hint">
-                {" "}Kartu terakhir melengkapi medua menjadi soca. Jangan buang — tekan Menang.
-              </span>
-            </div>
-            <button type="button" className="ok win-btn-pulse" onClick={onDeclareWin}>
-              Menang sekarang
-            </button>
-          </div>
-        )}
-
         {privateView && !ended && (
           <Hand
             cards={privateView.hand}
@@ -621,9 +605,9 @@ export function GameTable({
             selectedId={selectedId}
             onSelect={onSelect}
             handRef={handRef}
-            canDiscard={canDiscard && !canWin}
+            canDiscard={canDiscard}
             onDiscardSelected={() => {
-              if (!selectedId || canWin) return;
+              if (!selectedId) return;
               void onDiscard(selectedId);
               onSelect(null);
             }}

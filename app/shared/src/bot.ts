@@ -29,11 +29,14 @@ export function botChooseAction(
   if (state.phase === "ended" || state.phase === "waiting") return null;
 
   if (state.phase === "turn_choose_source") {
-    if (state.discard.length > 0) {
-      const top = state.discard[state.discard.length - 1]!;
+    const discardChoices = Object.entries(state.discardPiles).flatMap(([ownerId, pile]) => {
+      const top = pile.at(-1);
+      return top ? [{ ownerId, top }] : [];
+    });
+    for (const { ownerId, top } of discardChoices) {
       const trialHand = [...player.hand, top];
       if (isWinningHand(trialHand)) {
-        return { type: "DRAW", source: "discard", playerId };
+        return { type: "DRAW", source: "discard", playerId, discardPlayerId: ownerId };
       }
       const def = getCardDef(top.cardId);
       const key =
@@ -52,7 +55,7 @@ export function botChooseAction(
         if (n >= 1) take = true;
       }
       if (take && n < 3) {
-        return { type: "DRAW", source: "discard", playerId };
+        return { type: "DRAW", source: "discard", playerId, discardPlayerId: ownerId };
       }
     }
     return { type: "DRAW", source: "stock", playerId };

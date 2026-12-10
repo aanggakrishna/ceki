@@ -366,7 +366,7 @@ io.on("connection", (socket) => {
   socket.on(
     "game:draw",
     (
-      payload: { source: "stock" | "discard" },
+      payload: { source: "stock" | "discard"; discardPlayerId?: string },
       ack?: (r: unknown) => void
     ) => {
       const room = findRoomBySocket(socket.id);
@@ -378,6 +378,7 @@ io.on("connection", (socket) => {
       const result = applyAction(room.state, {
         type: "DRAW",
         source: payload.source,
+        discardPlayerId: payload.discardPlayerId,
         playerId,
       });
       if (!result.ok) {

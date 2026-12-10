@@ -68,8 +68,8 @@ export interface PublicGameState {
   }>;
   currentSeat: number;
   stockCount: number;
-  discardTop: CardInstance | null;
-  discardCount: number;
+  discardPiles: Record<string, CardInstance[]>;
+  discardOrder: string[];
   winnerId: string | null;
   lastAction: string | null;
   drawnCardVisible: boolean;
@@ -111,7 +111,8 @@ export interface FullGameState {
   players: Player[];
   currentSeat: number;
   stock: CardInstance[];
-  discard: CardInstance[];
+  discardPiles: Record<string, CardInstance[]>;
+  discardOrder: string[];
   drawnCard: CardInstance | null;
   winnerId: string | null;
   lastAction: string | null;
@@ -128,7 +129,7 @@ export interface FullGameState {
 }
 
 export type GameAction =
-  | { type: "DRAW"; source: DrawSource; playerId: string }
+  | { type: "DRAW"; source: DrawSource; playerId: string; discardPlayerId?: string }
   | { type: "DISCARD"; instanceId: string; playerId: string }
   | { type: "DECLARE_WIN"; playerId: string }
   | { type: "REORDER_HAND"; order: string[]; playerId: string };

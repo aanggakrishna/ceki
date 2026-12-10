@@ -31,7 +31,8 @@ function cloneState(state: FullGameState): FullGameState {
       hand: p.hand.map((c) => ({ ...c })),
     })),
     stock: state.stock.map((c) => ({ ...c })),
-    discard: state.discard.map((c) => ({ ...c })),
+    discardPiles: Object.fromEntries(Object.entries(state.discardPiles ?? Object.fromEntries(state.players.map((p) => [p.id, []]))).map(([id, cards]) => [id, cards.map((c) => ({ ...c }))])),
+    discardOrder: [...(state.discardOrder ?? Object.values(state.discardPiles ?? {}).flat().map((card) => card.instanceId))],
     drawnCard: state.drawnCard ? { ...state.drawnCard } : null,
     winningCard: state.winningCard ? { ...state.winningCard } : null,
   };
@@ -77,7 +78,8 @@ export function createLobbyState(opts: {
     ],
     currentSeat: 0,
     stock: [],
-    discard: [],
+    discardPiles: { [opts.ownerId]: [] },
+    discardOrder: [],
     drawnCard: null,
     winnerId: null,
     lastAction: null,
@@ -114,6 +116,7 @@ export function addPlayer(
     hand: [],
     connected: true,
   });
+  s.discardPiles[player.id] = [];
   s.lastAction = `${player.name} joined`;
   return { ok: true, state: s };
 }
@@ -132,6 +135,7 @@ export function removePlayer(
   s.players = s.players
     .filter((p) => p.id !== playerId)
     .map((p, i) => ({ ...p, seat: i }));
+  delete s.discardPiles[playerId];
   if (s.ownerId === playerId && s.players[0]) {
     s.ownerId = s.players[0].id;
   }
@@ -154,7 +158,8 @@ export function startGame(state: FullGameState): ActionResult {
     p.hand = deck.splice(0, HAND_SIZE);
   }
   s.stock = deck;
-  s.discard = [];
+  s.discardPiles = Object.fromEntries(s.players.map((p) => [p.id, []]));
+  s.discardOrder = [];
   s.drawnCard = null;
   s.winnerId = null;
   s.currentSeat = 0;
@@ -246,29 +251,46 @@ export function applyAction(
         return { ok: false, error: "Cannot draw now", state: s };
       }
       if (action.source === "discard") {
-        if (s.discard.length === 0) {
+        const globalTopId = s.discardOrder.at(-1);
+        const ownerId = action.discardPlayerId ?? Object.entries(s.discardPiles).find(([, pile]) => pile.at(-1)?.instanceId === globalTopId)?.[0];
+        const pile = ownerId ? s.discardPiles[ownerId] : undefined;
+        if (!pile?.length) {
           return { ok: false, error: "Discard pile empty", state: s };
         }
-        const card = s.discard.pop()!;
+        const card = pile.pop()!;
+        s.discardOrder = s.discardOrder.filter((id) => id !== card.instanceId);
         s.drawnCard = card;
         actor.hand.push(card);
         s.lastAction = `${actor.name} took discard`;
       } else {
         if (s.stock.length === 0) {
-          if (s.discard.length <= 1) {
+          const latestId = s.discardOrder.at(-1);
+          const allDiscarded = Object.values(s.discardPiles).flat();
+          const latestCard = allDiscarded.find((card) => card.instanceId === latestId);
+          const recyclable = allDiscarded.filter((card) => card.instanceId !== latestId);
+          if (recyclable.length === 0) {
             return { ok: false, error: "No cards left", state: s };
           }
-          const top = s.discard.pop()!;
-          const rng = createRng(
-            s.rngSeed + s.stock.length + s.discard.length
-          );
-          s.stock = shuffle(s.discard, rng);
-          s.discard = [top];
+          const rng = createRng(s.rngSeed + s.stock.length + recyclable.length);
+          s.stock = shuffle(recyclable, rng);
+          for (const [ownerId, pile] of Object.entries(s.discardPiles)) {
+            s.discardPiles[ownerId] = pile.filter((card) => card.instanceId === latestCard?.instanceId);
+          }
+          s.discardOrder = latestCard ? [latestCard.instanceId] : [];
         }
         const card = s.stock.pop()!;
         s.drawnCard = card;
         actor.hand.push(card);
         s.lastAction = `${actor.name} drew from stock`;
+      }
+      if (isWinningHand(actor.hand)) {
+        s.winningCard = s.drawnCard ? { ...s.drawnCard } : null;
+        s.phase = "ended";
+        s.winnerId = actor.id;
+        s.drawnCard = null;
+        s.turnDeadlineAt = null;
+        s.lastAction = `${actor.name} wins!`;
+        return { ok: true, state: s };
       }
       s.phase = "turn_must_discard";
       // New 20s window to discard or declare the completed hand.
@@ -294,7 +316,8 @@ export function applyAction(
         return { ok: false, error: "Card not in hand", state: s };
       }
       const [card] = actor.hand.splice(idx, 1);
-      s.discard.push(card!);
+      (s.discardPiles[actor.id] ??= []).push(card!);
+      s.discardOrder.push(card!.instanceId);
       s.drawnCard = null;
       s.lastAction = `${actor.name} discarded`;
       advanceTurn(s);
@@ -371,6 +394,7 @@ export function autoPlayIdleTurn(state: FullGameState): ActionResult {
     s = draw.state;
   }
 
+  if (s.phase === "ended") return { ok: true, state: s };
   if (s.phase !== "turn_must_discard") {
     return { ok: false, error: "Unexpected phase after draw", state: s };
   }
@@ -450,11 +474,8 @@ export function toPublicState(state: FullGameState): PublicGameState {
     })),
     currentSeat: state.currentSeat,
     stockCount: state.stock.length,
-    discardTop:
-      state.discard.length > 0
-        ? state.discard[state.discard.length - 1]!
-        : null,
-    discardCount: state.discard.length,
+    discardPiles: Object.fromEntries(Object.entries(state.discardPiles).map(([id, cards]) => [id, cards.map((c) => ({ ...c }))])),
+    discardOrder: [...(state.discardOrder ?? Object.values(state.discardPiles).flat().map((card) => card.instanceId))],
     winnerId: state.winnerId,
     lastAction: state.lastAction,
     drawnCardVisible: state.phase === "turn_must_discard",
