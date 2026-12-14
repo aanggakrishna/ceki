@@ -461,12 +461,12 @@ export function GameTable({
   function handleDragEnd(e: DragEndEvent) {
     setDragId(null);
     const { active, over } = e;
-    if (!over || !privateView || busy) return;
+    if (!over || !privateView) return;
     const activeId = String(active.id);
 
     if (over.id === DISCARD_ZONE) {
       // Don't allow discard when hand is already a winning hand
-      if (canDiscard) {
+      if (canDiscard && !busy) {
         void onDiscard(activeId);
         onSelect(null);
       }
@@ -652,7 +652,7 @@ export function GameTable({
           <div className="win-ready-banner" role="status">
             <strong>{activeWait.type.toUpperCase()}{activeWait.lima && " LIMA"}</strong>
             {activeWait.lima ? waits.map(w => (
-              <button key={w.pairCardId} aria-pressed={w === activeWait} disabled={busy}
+              <button key={w.pairCardId} aria-pressed={w === activeWait}
                 onClick={() => {
                   const ids = w.pair.map(c => c.instanceId);
                   onReorder([...ids, ...handIds.filter(id => !ids.includes(id))]);
