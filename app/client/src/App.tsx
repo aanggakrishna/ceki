@@ -191,6 +191,9 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
             setSelectedId(null);
             setScreen("home");
           }}
+          onPlayAgain={offline.playAgain}
+          onPause={offline.pause}
+          onResume={offline.resume}
           error={offline.error}
           busy={offline.busy}
           setBeforeAction={offline.setBeforeAction}
@@ -227,6 +230,19 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
             leaveOnline();
             setScreen("home");
           }}
+          onPlayAgain={() => online.requestRematch().then((result) => {
+            if (result.ok && result.code) setRoomInUrl(result.code);
+            return result;
+          })}
+          rematchInvite={online.rematchInvite}
+          onAcceptRematch={() => {
+            void online.acceptRematch().then((result) => {
+              if (result.ok && result.code) setRoomInUrl(result.code);
+            });
+          }}
+          onDeclineRematch={online.declineRematch}
+          onPause={online.pause}
+          onResume={online.resume}
           busy={!online.connected || online.rejoining}
           error={!online.connected || online.rejoining ? "Menghubungkan kembali ke meja…" : online.error}
         />
@@ -627,8 +643,8 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
           <p>120 kartu · 2–5 pemain</p>
         </div>
         <div className="home-card-fan" aria-hidden="true">
-          <CardView card={{ instanceId: "home-card-1", cardId: "ban_5" }} />
-          <CardView card={{ instanceId: "home-card-2", cardId: "sok_5" }} />
+          <CardView card={{ instanceId: "home-card-1", cardId: "white_flower" }} />
+          <CardView card={{ instanceId: "home-card-2", cardId: "old_thousand" }} />
           <CardView card={{ instanceId: "home-card-3", cardId: "red_flower" }} />
         </div>
       </div>

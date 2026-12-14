@@ -28,6 +28,8 @@ type RoomResult = {
   playerId?: string;
 };
 
+export type RematchInvite = { code: string; fromName: string; roomName: string };
+
 function socketUrl(): string | undefined {
   const env = import.meta.env.VITE_SOCKET_URL as string | undefined;
   return env && env.length > 0 ? env : undefined;
@@ -44,10 +46,12 @@ export function useOnlineGame() {
   const [publicRooms, setPublicRooms] = useState<PublicRoomInfo[]>([]);
   const [rejoining, setRejoining] = useState(false);
   const [startCountdown, setStartCountdown] = useState<number | null>(null);
+  const [rematchInvite, setRematchInvite] = useState<RematchInvite | null>(null);
   const rejoinAttempted = useRef(false);
 
   const wireSocket = useCallback((socket: Socket) => {
     socket.on("cards:updated", updateCardNames);
+    socket.on("room:rematch-invite", (invite: RematchInvite) => setRematchInvite(invite));
     socket.on("connect", () => setConnected(true));
     socket.on("disconnect", () => {
       rejoinAttempted.current = false;
@@ -62,6 +66,7 @@ export function useOnlineGame() {
         readyAt: state.readyAt ? state.readyAt + offset : state.readyAt,
         dealStartedAt: state.dealStartedAt ? state.dealStartedAt + offset : state.dealStartedAt,
         turnDeadlineAt: state.turnDeadlineAt ? state.turnDeadlineAt + offset : null,
+        pauseDeadlineAt: state.pauseDeadlineAt ? state.pauseDeadlineAt + offset : null,
       });
       setPrivateView(payload.private);
       setPlayerId(payload.playerId);
@@ -323,6 +328,65 @@ export function useOnlineGame() {
     );
   }, []);
 
+  const pause = useCallback(() => {
+    if (!socketRef.current?.connected || rejoining) return;
+    socketRef.current.emit("game:pause", {}, (res: { ok: boolean; error?: string }) => {
+      if (!res?.ok) setError(res?.error ?? "Gagal menjeda permainan");
+      else setError(null);
+    });
+  }, [rejoining]);
+
+  const resume = useCallback(() => {
+    if (!socketRef.current?.connected || rejoining) return;
+    socketRef.current.emit("game:resume", {}, (res: { ok: boolean; error?: string }) => {
+      if (!res?.ok) setError(res?.error ?? "Gagal melanjutkan permainan");
+      else setError(null);
+    });
+  }, [rejoining]);
+
+  const requestRematch = useCallback((): Promise<RoomResult> => {
+    const sock = socketRef.current;
+    if (!sock?.connected || rejoining) {
+      return Promise.resolve({ ok: false, error: "Belum terhubung ke server" });
+    }
+    setError(null);
+    return new Promise((resolve) => {
+      sock.emit("room:rematch:request", {}, (res: RoomResult) => {
+        if (!res?.ok) {
+          setError(res?.error ?? "Gagal membuat room baru");
+          resolve({ ok: false, error: res?.error });
+          return;
+        }
+        setRematchInvite(null);
+        setError(null);
+        resolve(res);
+      });
+    });
+  }, [rejoining]);
+
+  const acceptRematch = useCallback((): Promise<RoomResult> => {
+    const sock = socketRef.current;
+    const invite = rematchInvite;
+    if (!sock?.connected || rejoining || !invite) {
+      return Promise.resolve({ ok: false, error: "Undangan main lagi tidak tersedia" });
+    }
+    setError(null);
+    return new Promise((resolve) => {
+      sock.emit("room:rematch:accept", { code: invite.code }, (res: RoomResult) => {
+        if (!res?.ok) {
+          setError(res?.error ?? "Gagal masuk ke room baru");
+          resolve({ ok: false, error: res?.error });
+          return;
+        }
+        setRematchInvite(null);
+        setError(null);
+        resolve(res);
+      });
+    });
+  }, [rejoining, rematchInvite]);
+
+  const declineRematch = useCallback(() => setRematchInvite(null), []);
+
   const reorder = useCallback((order: string[]) => {
     if (!socketRef.current?.connected || rejoining) return;
     socketRef.current?.emit("hand:reorder", { order });
@@ -369,6 +433,12 @@ export function useOnlineGame() {
     draw,
     discard,
     declareWin,
+    pause,
+    resume,
+    rematchInvite,
+    requestRematch,
+    acceptRematch,
+    declineRematch,
     reorder,
     leave,
     refreshLobby,

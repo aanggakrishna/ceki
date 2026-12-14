@@ -67,6 +67,7 @@ interface Props {
   ids: string[];
   melds: Meld[];
   discard: React.ReactNode;
+  isDragging?: boolean;
 }
 
 export function Hand({
@@ -76,7 +77,7 @@ export function Hand({
   handRef,
   canDiscard,
   onDiscardSelected,
-  ids, melds, discard,
+  ids, melds, discard, isDragging = false,
 }: Props) {
   const baliName = useCardName();
   const groups = new Map(melds.flatMap((meld, i) => meld.cards.map(card =>
@@ -84,37 +85,42 @@ export function Hand({
   )));
   const selected = cards.find(card => card.instanceId === selectedId);
   return (
-    <div className="hand-area" ref={handRef as React.RefObject<HTMLDivElement>}>
-      <div className="hand-toolbar">
-        <h3>{cards.length} kartu</h3>
+    <div className={`hand-layout ${isDragging ? "hand-layout-dragging" : ""}`}>
+      <aside className="active-discard-slot" aria-label="Buangan pemain aktif">
+        <span>Buangan</span>
         {discard}
-        {selected && <strong className="hand-name" aria-live="polite">{baliName(selected.cardId)}</strong>}
-        <p className="hint hand-hint hide-compact">
-          Geser untuk menyusun · Pilih kartu untuk melihat namanya
-        </p>
-        {canDiscard && selectedId && (
-          <button
-            type="button"
-            className="danger discard-selected-btn"
-            onClick={onDiscardSelected}
-          >
-            Buang
-          </button>
-        )}
-      </div>
-      <SortableContext items={ids} strategy={rectSortingStrategy}>
-        <div className="hand">
-          {cards.map((card) => (
-            <SortableCard
-              key={card.instanceId}
-              card={card}
-              selected={selectedId === card.instanceId}
-              group={groups.get(card.instanceId)}
-              onSelect={(id) => onSelect(selectedId === id ? null : id)}
-            />
-          ))}
+      </aside>
+      <div className="hand-area" ref={handRef as React.RefObject<HTMLDivElement>}>
+        <div className="hand-toolbar">
+          <h3>{cards.length} kartu</h3>
+          {selected && <strong className="hand-name" aria-live="polite">{baliName(selected.cardId)}</strong>}
+          <p className="hint hand-hint hide-compact">
+            Geser untuk menyusun · Pilih kartu untuk melihat namanya
+          </p>
+          {canDiscard && selectedId && (
+            <button
+              type="button"
+              className="danger discard-selected-btn"
+              onClick={onDiscardSelected}
+            >
+              Buang
+            </button>
+          )}
         </div>
-      </SortableContext>
+        <SortableContext items={ids} strategy={rectSortingStrategy}>
+          <div className="hand">
+            {cards.map((card) => (
+              <SortableCard
+                key={card.instanceId}
+                card={card}
+                selected={selectedId === card.instanceId}
+                group={groups.get(card.instanceId)}
+                onSelect={(id) => onSelect(selectedId === id ? null : id)}
+              />
+            ))}
+          </div>
+        </SortableContext>
+      </div>
     </div>
   );
 }

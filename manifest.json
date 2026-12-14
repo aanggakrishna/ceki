@@ -25,7 +25,7 @@
       "suit": "ban",
       "rank": 1,
       "kind": "number",
-      "frameIndex": null,
+      "frameIndex": 1,
       "combinationKey": "ban_1",
       "names": {
         "international": {
@@ -33,7 +33,7 @@
           "aliases": ["ban1", "ban 1", "ban satu"]
         },
         "local_bali": {
-          "primary": "Cina",
+          "primary": "Cakra",
           "aliases": []
         },
         "other": {}
@@ -54,7 +54,7 @@
           "aliases": ["ban2", "ban 2", "ban dua"]
         },
         "local_bali": {
-          "primary": "Bug Dua",
+          "primary": "Plik",
           "aliases": []
         },
         "other": {}
@@ -75,7 +75,7 @@
           "aliases": ["ban3", "ban 3", "ban tiga"]
         },
         "local_bali": {
-          "primary": "Bug Telu",
+          "primary": "Caling",
           "aliases": []
         },
         "other": {}
@@ -96,7 +96,7 @@
           "aliases": ["ban4", "ban 4", "ban empat"]
         },
         "local_bali": {
-          "primary": "Bug Belah",
+          "primary": "Gendot",
           "aliases": []
         },
         "other": {}
@@ -117,7 +117,7 @@
           "aliases": ["ban5", "ban 5", "ban lima"]
         },
         "local_bali": {
-          "primary": "Pau",
+          "primary": "Bongkar",
           "aliases": []
         },
         "other": {}
@@ -138,7 +138,7 @@
           "aliases": ["ban6", "ban 6", "ban enam"]
         },
         "local_bali": {
-          "primary": "Pis Nem",
+          "primary": "Lateng",
           "aliases": []
         },
         "other": {}
@@ -159,7 +159,7 @@
           "aliases": ["ban7", "ban 7", "ban tujuh"]
         },
         "local_bali": {
-          "primary": "Pis Tu",
+          "primary": "Ringgit",
           "aliases": ["Pis Pitu"]
         },
         "other": {}
@@ -180,7 +180,7 @@
           "aliases": ["ban8", "ban 8", "ban delapan"]
         },
         "local_bali": {
-          "primary": "Pis Tus",
+          "primary": "Manak",
           "aliases": ["Pis Kutus"]
         },
         "other": {}
@@ -201,7 +201,7 @@
           "aliases": ["ban9", "ban 9", "ban sembilan"]
         },
         "local_bali": {
-          "primary": "Sanga",
+          "primary": "Kau",
           "aliases": []
         },
         "other": {}
@@ -222,7 +222,7 @@
           "aliases": ["sok1", "sok 1", "sok satu"]
         },
         "local_bali": {
-          "primary": "Kunci",
+          "primary": "Lojor",
           "aliases": []
         },
         "other": {}
@@ -411,7 +411,7 @@
           "aliases": ["tong1", "tong 1", "tong satu"]
         },
         "local_bali": {
-          "primary": "Raja",
+          "primary": "Likas",
           "aliases": []
         },
         "other": {}
@@ -432,7 +432,7 @@
           "aliases": ["tong2", "tong 2", "tong dua"]
         },
         "local_bali": {
-          "primary": "Plik",
+          "primary": "Bug Dua",
           "aliases": []
         },
         "other": {}
@@ -453,7 +453,7 @@
           "aliases": ["tong3", "tong 3", "tong tiga"]
         },
         "local_bali": {
-          "primary": "Caling",
+          "primary": "Bug Telu",
           "aliases": []
         },
         "other": {}
@@ -474,7 +474,7 @@
           "aliases": ["tong4", "tong 4", "tong empat"]
         },
         "local_bali": {
-          "primary": "Gendot",
+          "primary": "Bug Belah",
           "aliases": []
         },
         "other": {}
@@ -495,7 +495,7 @@
           "aliases": ["tong5", "tong 5", "tong lima"]
         },
         "local_bali": {
-          "primary": "Bongkar",
+          "primary": "Pau",
           "aliases": []
         },
         "other": {}
@@ -516,7 +516,7 @@
           "aliases": ["tong6", "tong 6", "tong enam"]
         },
         "local_bali": {
-          "primary": "Leteng",
+          "primary": "Pis Nem",
           "aliases": []
         },
         "other": {}
@@ -537,7 +537,7 @@
           "aliases": ["tong7", "tong 7", "tong tujuh"]
         },
         "local_bali": {
-          "primary": "Ringgit",
+          "primary": "Pis Tu",
           "aliases": []
         },
         "other": {}
@@ -558,7 +558,7 @@
           "aliases": ["tong8", "tong 8", "tong delapan"]
         },
         "local_bali": {
-          "primary": "Manak",
+          "primary": "Pis Nem",
           "aliases": []
         },
         "other": {}
@@ -579,7 +579,7 @@
           "aliases": ["tong9", "tong 9", "tong sembilan"]
         },
         "local_bali": {
-          "primary": "Kau",
+          "primary": "Sanga",
           "aliases": []
         },
         "other": {}
@@ -600,7 +600,7 @@
           "aliases": ["old thousand", "thousand", "oldthousand"]
         },
         "local_bali": {
-          "primary": "Likas",
+          "primary": "Kobar",
           "aliases": []
         },
         "other": {}
@@ -621,7 +621,7 @@
           "aliases": ["red flower", "redflower", "flower merah"]
         },
         "local_bali": {
-          "primary": "Lojor",
+          "primary": "Kunci",
           "aliases": []
         },
         "other": {}
@@ -634,7 +634,7 @@
       "suit": "honor",
       "rank": null,
       "kind": "honor",
-      "frameIndex": 1,
+      "frameIndex": null,
       "combinationKey": "white_flower",
       "names": {
         "international": {
@@ -642,7 +642,7 @@
           "aliases": ["white flower", "whiteflower", "flower putih"]
         },
         "local_bali": {
-          "primary": "Cakra",
+          "primary": "Cina",
           "aliases": []
         },
         "other": {}

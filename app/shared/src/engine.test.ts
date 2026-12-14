@@ -17,22 +17,24 @@ function c(cardId: string, n = 0): CardInstance {
 }
 
 describe("card mapping", () => {
-  it("swaps Ban 1 and White Flower art and Bali names", () => {
+  it("uses the master catalog names and matching card art", () => {
     expect(cardImagePath("ban_1")).toBe("/cards/honor/white_flower.jpg");
     expect(cardImagePath("white_flower")).toBe("/cards/suit/ban/ban_1.jpg");
-    expect(getCardDef("ban_1").names.local_bali.primary).toBe("Cina");
-    expect(getCardDef("white_flower").names.local_bali.primary).toBe("Cakra");
+    expect(getCardDef("ban_1").names.local_bali.primary).toBe("Cakra");
+    expect(getCardDef("sok_1").names.local_bali.primary).toBe("Lojor");
+    expect(getCardDef("tong_1").names.local_bali.primary).toBe("Likas");
+    expect(getCardDef("white_flower").names.local_bali.primary).toBe("Cina");
   });
 });
 
 describe("melds", () => {
-  it("forms frame group with White Flower replacing Ban 1", () => {
-    const meld = canFormMeld([c("white_flower"), c("sok_1"), c("tong_1")]);
+  it("forms the first master row across the three suits", () => {
+    const meld = canFormMeld([c("ban_1"), c("sok_1"), c("tong_1")]);
     expect(meld?.kind).toBe("serigat");
     expect(meld?.key).toBe("1");
   });
 
-  it("forms exact soca and the special family with Ban 1", () => {
+  it("forms exact soca and the special honor family", () => {
     expect(
       canFormMeld([
         c("old_thousand"),
@@ -41,7 +43,7 @@ describe("melds", () => {
       ])?.kind
     ).toBe("soca");
     expect(
-      canFormMeld([c("old_thousand"), c("red_flower"), c("ban_1")])
+      canFormMeld([c("old_thousand"), c("red_flower"), c("white_flower")])
         ?.kind
     ).toBe("serigat");
   });

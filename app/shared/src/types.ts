@@ -82,6 +82,8 @@ export interface PublicGameState {
   ownerId: string | null;
   /** Epoch ms when current turn times out (null if lobby/ended). */
   turnDeadlineAt: number | null;
+  pausedById?: string | null;
+  pauseDeadlineAt?: number | null;
   /** Seconds allowed per action phase (for UI). */
   turnTimeoutSec: number;
   /**
@@ -135,6 +137,10 @@ export interface FullGameState {
   rngSeed: number;
   /** Epoch ms deadline for current phase of the turn (idle timeout). */
   turnDeadlineAt: number | null;
+  pausedById?: string | null;
+  pauseDeadlineAt?: number | null;
+  /** Remaining turn time held while the table is paused. */
+  pauseRemainingTurnMs?: number | null;
   /** Card drawn to complete the winning group. */
   winningCard: CardInstance | null;
 }

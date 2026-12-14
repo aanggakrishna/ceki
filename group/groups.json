@@ -7,7 +7,7 @@
     "honor": ["old_thousand", "red_flower", "white_flower"]
   },
   "frameGroups": {
-    "1": ["white_flower", "sok_1", "tong_1"],
+    "1": ["ban_1", "sok_1", "tong_1"],
     "2": ["ban_2", "sok_2", "tong_2"],
     "3": ["ban_3", "sok_3", "tong_3"],
     "4": ["ban_4", "sok_4", "tong_4"],

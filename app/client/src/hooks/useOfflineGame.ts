@@ -4,6 +4,8 @@ import {
   autoPlayIdleTurn,
   botChooseAction,
   createOfflineGame,
+  pauseGame,
+  resumeGame as resumeGameState,
   toPrivateView,
   toPublicState,
   type FullGameState,
@@ -137,6 +139,10 @@ export function useOfflineGame() {
         setBusy(false);
         return;
       }
+      if (s.pausedById != null) {
+        setBusy(false);
+        return;
+      }
       if (animatingRef.current) {
         scheduleBots();
         return;
@@ -246,6 +252,22 @@ export function useOfflineGame() {
     scheduleBots,
   ]);
 
+  // Keep local games paused across refreshes and resume them automatically at 3 minutes.
+  useEffect(() => {
+    if (!state?.pausedById || state.pauseDeadlineAt == null) return;
+    const deadline = state.pauseDeadlineAt;
+    const id = window.setTimeout(() => {
+      const current = stateRef.current;
+      if (current?.pauseDeadlineAt !== deadline || !current.pausedById) return;
+      const result = resumeGameState(current, current.pausedById, Date.now(), true);
+      if (!result.ok) return;
+      setState(result.state);
+      stateRef.current = result.state;
+      scheduleBots();
+    }, Math.max(0, deadline - Date.now()));
+    return () => window.clearTimeout(id);
+  }, [state?.pausedById, state?.pauseDeadlineAt, scheduleBots]);
+
   const start = useCallback(
     (opts: { name: string; botCount: number }) => {
       clearBotTimer();
@@ -269,10 +291,48 @@ export function useOfflineGame() {
     [scheduleBots]
   );
 
+  const playAgain = useCallback(() => {
+    const current = stateRef.current;
+    if (!current) return;
+    start({
+      name: current.players.find((player) => player.id === HUMAN_ID)?.name ?? "Pemain",
+      botCount: current.players.filter((player) => player.kind === "bot").length,
+    });
+  }, [start]);
+
   /** Continue after page refresh (bots may need to resume). */
   const resumeAfterRestore = useCallback(() => {
     const s = stateRef.current;
     if (!s) return;
+    if (!s.pausedById) scheduleBots();
+  }, [scheduleBots]);
+
+  const pause = useCallback(() => {
+    const current = stateRef.current;
+    if (!current) return;
+    const result = pauseGame(current, HUMAN_ID);
+    if (!result.ok) {
+      setError(result.error ?? "Tidak dapat menjeda permainan");
+      return;
+    }
+    clearBotTimer();
+    setBusy(false);
+    setError(null);
+    setState(result.state);
+    stateRef.current = result.state;
+  }, []);
+
+  const resume = useCallback(() => {
+    const current = stateRef.current;
+    if (!current) return;
+    const result = resumeGameState(current, HUMAN_ID);
+    if (!result.ok) {
+      setError(result.error ?? "Tidak dapat melanjutkan permainan");
+      return;
+    }
+    setError(null);
+    setState(result.state);
+    stateRef.current = result.state;
     scheduleBots();
   }, [scheduleBots]);
 
@@ -367,10 +427,13 @@ export function useOfflineGame() {
     error,
     busy: busy || animating,
     start,
+    playAgain,
     stop,
     act,
     setBeforeAction,
     resumeAfterRestore,
+    pause,
+    resume,
     restoredFromSave,
     active: state != null,
   };

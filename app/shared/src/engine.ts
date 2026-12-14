@@ -27,6 +27,7 @@ export const ARRANGE_MS = 10_000;
 /** Idle (no activity) timeout per turn phase before auto-play. */
 export const TURN_TIMEOUT_MS = 20_000;
 export const TURN_TIMEOUT_SEC = TURN_TIMEOUT_MS / 1000;
+export const GAME_PAUSE_MS = 3 * 60_000;
 
 function cloneState(state: FullGameState): FullGameState {
   return {
@@ -97,6 +98,9 @@ export function createLobbyState(opts: {
     visibility: opts.visibility ?? "private",
     rngSeed: opts.seed ?? Date.now(),
     turnDeadlineAt: null,
+    pausedById: null,
+    pauseDeadlineAt: null,
+    pauseRemainingTurnMs: null,
     winningCard: null,
   };
 }
@@ -219,6 +223,10 @@ export function applyAction(
   action: GameAction
 ): ActionResult {
   const s = cloneState(state);
+
+  if (s.pausedById) {
+    return { ok: false, error: "Permainan sedang dijeda", state: s };
+  }
 
   // Reorder hand anytime during a live game (even when not your turn)
   if (action.type === "REORDER_HAND") {
@@ -348,6 +356,41 @@ export function applyAction(
   }
 }
 
+export function pauseGame(state: FullGameState, playerId: string, now = Date.now()): ActionResult {
+  const s = cloneState(state);
+  if (s.phase === "waiting" || s.phase === "ended") {
+    return { ok: false, error: "Permainan tidak sedang berjalan", state: s };
+  }
+  if (!playerById(s, playerId)) return { ok: false, error: "Pemain tidak ditemukan", state: s };
+  if (s.pausedById) return { ok: false, error: "Permainan sudah dijeda", state: s };
+  s.pausedById = playerId;
+  s.pauseDeadlineAt = now + GAME_PAUSE_MS;
+  s.pauseRemainingTurnMs = s.turnDeadlineAt == null ? null : Math.max(0, s.turnDeadlineAt - now);
+  s.turnDeadlineAt = null;
+  s.lastAction = `${playerById(s, playerId)!.name} paused the game`;
+  return { ok: true, state: s };
+}
+
+export function resumeGame(
+  state: FullGameState,
+  playerId: string,
+  now = Date.now(),
+  automatic = false
+): ActionResult {
+  const s = cloneState(state);
+  if (!s.pausedById) return { ok: false, error: "Permainan tidak sedang dijeda", state: s };
+  if (!automatic && s.pausedById !== playerId) {
+    return { ok: false, error: "Hanya pemain yang menjeda dapat melanjutkan", state: s };
+  }
+  const owner = playerById(s, s.pausedById);
+  s.turnDeadlineAt = s.pauseRemainingTurnMs == null ? null : now + s.pauseRemainingTurnMs;
+  s.pausedById = null;
+  s.pauseDeadlineAt = null;
+  s.pauseRemainingTurnMs = null;
+  s.lastAction = automatic ? "Game resumed automatically" : `${owner?.name ?? "Pemain"} resumed the game`;
+  return { ok: true, state: s };
+}
+
 function meldsForHand(
   hand: CardInstance[],
   winningCardId: string | null
@@ -475,6 +518,8 @@ export function toPublicState(state: FullGameState): PublicGameState {
     maxPlayers: state.maxPlayers,
     ownerId: state.ownerId,
     turnDeadlineAt: state.turnDeadlineAt ?? null,
+    pausedById: state.pausedById ?? null,
+    pauseDeadlineAt: state.pauseDeadlineAt ?? null,
     turnTimeoutSec: TURN_TIMEOUT_SEC,
     revealedHands,
     revealedMelds,

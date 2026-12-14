@@ -2,7 +2,7 @@ import { useCardName } from "../lib/cardNames";
 import { getWaits, getWaitingType, SHUFFLE_MS, PACKET_MS, ARRANGE_MS } from "@ceki/shared";
 import { handGroups } from "../lib/handGroups";
 import { GameGuide } from "./GameGuide";
-import { playCardSound } from "../lib/cardSound";
+import { playCardSound, playVictorySound } from "../lib/cardSound";
 import {
   useCallback,
   useEffect,
@@ -39,8 +39,10 @@ import {
   type FlyPayload,
 } from "./FlyingCard";
 import type { VisibleAction } from "../hooks/useOfflineGame";
+import type { RematchInvite } from "../hooks/useOnlineGame";
 
 const DISCARD_ZONE = "discard-zone";
+const ARENA_DISCARD_ZONE = "arena-discard-zone";
 const FLY_MS = 380;
 
 type SeatSlot = "left" | "top" | "top-left" | "top-right" | "right";
@@ -57,6 +59,12 @@ interface Props {
   onDraw: (source: "stock" | "discard", discardPlayerId?: string) => void | Promise<void>;
   onDiscard: (instanceId?: string) => void | Promise<void>;
   onLeave: () => void;
+  onPlayAgain: () => void | Promise<unknown>;
+  rematchInvite?: RematchInvite | null;
+  onAcceptRematch?: () => void;
+  onDeclineRematch?: () => void;
+  onPause: () => void;
+  onResume: () => void;
   error?: string | null;
   busy?: boolean;
   setBeforeAction?: (
@@ -67,17 +75,31 @@ interface Props {
 function DiscardDropZone({
   children,
   active,
+  showHint,
 }: {
   children: React.ReactNode;
   active: boolean;
+  showHint: boolean;
 }) {
   const { setNodeRef, isOver } = useDroppable({ id: DISCARD_ZONE });
   return (
     <div
       ref={setNodeRef}
-      className={`pile pile-drop ${active ? "drop-active" : ""} ${isOver ? "drop-over" : ""}`}
+      className={`pile pile-drop ${active ? "drop-active" : ""} ${isOver ? "drop-over" : ""} ${showHint ? "drop-show-hint" : ""}`}
     >
       {children}
+      {showHint && active && <span className="discard-drop-prompt">Lepaskan di sini<br /><small>untuk membuang</small></span>}
+    </div>
+  );
+}
+
+function ArenaDiscardDropZone({ visible }: { visible: boolean }) {
+  const { setNodeRef, isOver } = useDroppable({ id: ARENA_DISCARD_ZONE, disabled: !visible });
+  if (!visible) return null;
+  return (
+    <div ref={setNodeRef} className={`arena-discard-drop ${isOver ? "drop-over" : ""}`}>
+      <span>Lepaskan di sini</span>
+      <small>untuk membuang kartu</small>
     </div>
   );
 }
@@ -221,6 +243,12 @@ export function GameTable({
   onDraw,
   onDiscard,
   onLeave,
+  onPlayAgain,
+  rematchInvite,
+  onAcceptRematch,
+  onDeclineRematch,
+  onPause,
+  onResume,
   error,
   busy,
   setBeforeAction,
@@ -241,7 +269,6 @@ export function GameTable({
     return () => clearTimeout(timer);
   }, [now, ready, firstPacket, preparing, dealing, dealtStep]);
   const stockRef = useRef<HTMLDivElement>(null);
-  const discardRef = useRef<HTMLDivElement>(null);
   const handRef = useRef<HTMLDivElement>(null);
   const seatRefs = useRef<Map<string, HTMLDivElement>>(new Map());
 
@@ -256,10 +283,13 @@ export function GameTable({
     history.current?.showModal();
   }
   function discardTarget(id: string) {
-    return rectOf(piles.current.get(id) ?? discardRef.current);
+    return rectOf(piles.current.get(id) ?? null);
   }
   const [winRevealUntil, setWinRevealUntil] = useState<number | null>(null);
   const [winRevealNow, setWinRevealNow] = useState(() => Date.now());
+  const [completedWinReveal, setCompletedWinReveal] = useState<string | null>(null);
+  const victorySoundPlayed = useRef<string | null>(null);
+  const [rematchPending, setRematchPending] = useState(false);
   const prevPublic = useRef<PublicGameState | null>(null);
   /** Only play table fly FX when lastAction actually changes (not on reorder/sync). */
   const prevLastAction = useRef<string | null | undefined>(undefined);
@@ -267,6 +297,18 @@ export function GameTable({
   const me = publicState.players.find((p) => p.id === playerId);
   const mySeat = me?.seat ?? 0;
   const ended = publicState.phase === "ended";
+  const paused = publicState.pausedById != null;
+  const pauseOwner = publicState.players.find((p) => p.id === publicState.pausedById);
+  const pauseOwnerCanResume = publicState.pausedById === playerId;
+  const [pauseNow, setPauseNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!paused) return;
+    const timer = window.setInterval(() => setPauseNow(Date.now()), 250);
+    return () => window.clearInterval(timer);
+  }, [paused]);
+  const pauseSeconds = publicState.pauseDeadlineAt == null
+    ? 0
+    : Math.max(0, Math.ceil((publicState.pauseDeadlineAt - pauseNow) / 1000));
 
   /** Opponents in clockwise order starting after me */
   const opponentsClockwise = useMemo(() => {
@@ -325,9 +367,21 @@ export function GameTable({
         (card) => card.instanceId !== publicState.winningCard?.instanceId
       ))
     : null;
+  async function handlePlayAgain() {
+    setRematchPending(true);
+    try {
+      await onPlayAgain();
+    } finally {
+      setRematchPending(false);
+    }
+  }
   const nyagaObservedWin = Boolean(
     ended && winner && current && winner.id !== current.id && winnerWaitType === "nyaga"
   );
+  const winRevealKey = winner && publicState.winningCard
+    ? String(publicState.dealStartedAt ?? "") + ":" + winner.id + ":" + publicState.winningCard.instanceId
+    : null;
+  const showingWinReveal = nyagaObservedWin && winRevealKey !== completedWinReveal;
   useEffect(() => {
     if (!nyagaObservedWin) {
       setWinRevealUntil(null);
@@ -337,12 +391,29 @@ export function GameTable({
     setWinRevealUntil(until);
     setWinRevealNow(Date.now());
     const tick = window.setInterval(() => setWinRevealNow(Date.now()), 100);
-    const finish = window.setTimeout(() => setWinRevealUntil(null), 3000);
+    const revealKey = winner && publicState.winningCard
+      ? String(publicState.dealStartedAt ?? "") + ":" + winner.id + ":" + publicState.winningCard.instanceId
+      : null;
+    const finish = window.setTimeout(() => {
+      setWinRevealUntil(null);
+      if (revealKey) setCompletedWinReveal(revealKey);
+    }, 3000);
     return () => {
       window.clearInterval(tick);
       window.clearTimeout(finish);
     };
   }, [nyagaObservedWin, publicState.winnerId, publicState.winningCard?.instanceId]);
+
+  useEffect(() => {
+    if (!ended || !winner || !winRevealKey) return;
+    const delay = nyagaObservedWin && winRevealKey !== completedWinReveal ? 3000 : 0;
+    const timer = window.setTimeout(() => {
+      if (victorySoundPlayed.current === winRevealKey) return;
+      victorySoundPlayed.current = winRevealKey;
+      playVictorySound();
+    }, delay);
+    return () => window.clearTimeout(timer);
+  }, [ended, winner?.id, winRevealKey, nyagaObservedWin, completedWinReveal]);
 
   const playFly = useCallback((payload: Omit<FlyPayload, "id">) => {
     const id = `fly-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
@@ -383,7 +454,7 @@ export function GameTable({
       } else if (action.kind === "draw_discard") {
         const top = action.discardPlayerId ? publicState.discardPiles[action.discardPlayerId]?.at(-1) : latestDiscard;
         await playFly({
-          from: rectOf(discardRef.current),
+          from: rectOf(piles.current.get(action.discardPlayerId ?? previous?.id ?? "") ?? null),
           to: isSelf
             ? handTargetRect(handRef.current)
             : seatTargetRect(seatEl),
@@ -410,7 +481,7 @@ export function GameTable({
       }
     });
     return () => setBeforeAction(null);
-  }, [setBeforeAction, playFly, playerId, publicState.discardPiles, latestDiscard]);
+  }, [setBeforeAction, playFly, playerId, publicState.discardPiles, latestDiscard, previous?.id]);
 
   useEffect(() => {
     if (setBeforeAction) {
@@ -461,12 +532,14 @@ export function GameTable({
           durationMs: FLY_MS,
         });
       } else if (isDrawDiscard) {
+        const removedCard = Object.values(prev.discardPiles).flat().find(c => !discardCardsById.has(c.instanceId)) ?? null;
+        const discardOwner = removedCard && prev.players.find(p => prev.discardPiles[p.id]?.some(c => c.instanceId === removedCard.instanceId));
         await playFly({
-          from: rectOf(discardRef.current),
+          from: rectOf(discardOwner ? piles.current.get(discardOwner.id) ?? null : null),
           to: isSelf
             ? handTargetRect(handRef.current)
             : seatTargetRect(seatEl),
-          card: Object.values(prev.discardPiles).flat().find(c => !discardCardsById.has(c.instanceId)) ?? null,
+          card: removedCard,
           faceDown: false,
           durationMs: FLY_MS,
         });
@@ -505,11 +578,15 @@ export function GameTable({
   function handleDragEnd(e: DragEndEvent) {
     setDragId(null);
     const { active, over } = e;
-    if (!over || !privateView) return;
+    if (!privateView) return;
     const activeId = String(active.id);
+    const draggedRect = active.rect.current.translated;
+    const handTop = handRef.current?.getBoundingClientRect().top;
+    const releasedAboveHand = draggedRect != null && handTop != null &&
+      draggedRect.top + draggedRect.height / 2 < handTop - 24;
 
-    if (over.id === DISCARD_ZONE) {
-      // Don't allow discard when hand is already a winning hand
+    if (over?.id === DISCARD_ZONE || over?.id === ARENA_DISCARD_ZONE || releasedAboveHand) {
+      // Dropping in the discard slot or clearly above the hand discards the card.
       if (canDiscard && !busy) {
         void onDiscard(activeId);
         onSelect(null);
@@ -517,6 +594,7 @@ export function GameTable({
       return;
     }
 
+    if (!over) return;
     const overId = String(over.id);
     if (handIds.includes(overId)) {
       const next = reorderCards(privateView.hand, activeId, overId);
@@ -527,14 +605,24 @@ export function GameTable({
   function playerPile(id: string) {
     const pile = publicState.discardPiles[id] ?? [];
     const card = pile.at(-1);
-    const owner = publicState.players.find(p => p.id === id)?.name;
-    return <button type="button" className="seat-pile" onClick={() => inspect(id)}
-      aria-label={`Lihat ${pile.length} buangan ${owner}${card ? ", terakhir " + baliName(card.cardId) : ""}`}>
-      <span ref={el => { if (el) piles.current.set(id, el); else piles.current.delete(id); }}>
-        {card && <CardView card={card} />}
-      </span>
-      <small>{pile.length}</small>
-    </button>;
+    const owner = publicState.players.find(p => p.id === id)?.name ?? "pemain";
+    const canTakeThis = Boolean(canTake && previous?.id === id && card?.instanceId === latestDiscard?.instanceId);
+    const display = <div className="seat-discard">
+      <button type="button" className="seat-pile" onClick={() => inspect(id)}
+        aria-label={`Lihat ${pile.length} buangan ${owner}${card ? ", terakhir " + baliName(card.cardId) : ""}`}>
+        <span ref={el => { if (el) piles.current.set(id, el); else piles.current.delete(id); }}>
+          {card && <CardView card={card} />}
+        </span>
+        <small>{pile.length}</small>
+      </button>
+      {id !== playerId && canTakeThis && <button type="button" className="seat-pile-take"
+        onClick={() => void onDraw("discard", id)} aria-label={`Ambil buangan dari ${owner}`}>
+        Ambil buangan
+      </button>}
+    </div>;
+    return id === playerId
+      ? <DiscardDropZone active={canDiscard && !ended} showHint={dragId != null}>{display}</DiscardDropZone>
+      : display;
   }
 
   const owners = new Map(publicState.players.flatMap(player =>
@@ -630,6 +718,9 @@ export function GameTable({
         <button type="button" className="secondary btn-compact" onClick={onLeave}>
           Keluar
         </button>
+        {!ended && (paused
+          ? pauseOwnerCanResume && <button type="button" className="primary btn-compact" onClick={onResume}>Lanjutkan · {Math.floor(pauseSeconds / 60)}:{String(pauseSeconds % 60).padStart(2, "0")}</button>
+          : <button type="button" className="secondary btn-compact" onClick={onPause}>Jeda</button>)}
       </div>
 
       <DndContext
@@ -639,6 +730,15 @@ export function GameTable({
         onDragEnd={handleDragEnd}
       >
         <div className="table">
+          {paused && <div className="pause-overlay" role="dialog" aria-modal="true" aria-label="Permainan dijeda">
+            <div className="pause-card">
+              <span className="pause-kicker">PERMAINAN DIJEDA</span>
+              <h2>{pauseOwner?.name ?? "Pemain"} menjeda permainan</h2>
+              <p>Permainan akan berjalan otomatis saat waktu jeda habis. Hanya pemain yang menjeda dapat melanjutkan lebih awal.</p>
+              <strong className="pause-clock" aria-live="polite">{Math.floor(pauseSeconds / 60)}:{String(pauseSeconds % 60).padStart(2, "0")}</strong>
+              {pauseOwnerCanResume && <button type="button" className="primary" onClick={onResume}>Lanjutkan permainan</button>}
+            </div>
+          </div>}
           {!ended && !preparing && (
             <TurnCornerIndicator
               deadlineAt={publicState.turnDeadlineAt}
@@ -660,6 +760,7 @@ export function GameTable({
           )}
           {/* Arena: kiri 1 · atas 2 · kanan 1 · tengah piles · bawah = hand di luar */}
           <div className="table-arena" data-opponents={opponentsClockwise.length}>
+            <ArenaDiscardDropZone visible={Boolean(dragId && canDiscard && !ended)} />
             {renderSeat("top-left")}
             {renderSeat("top")}
             {renderSeat("top-right")}
@@ -685,24 +786,6 @@ export function GameTable({
                   )}
                 </div>
 
-                <DiscardDropZone active={canDiscard && !ended}>
-                  <label>Buangan · {discardCount}</label>
-                  <button type="button" className="pile-btn discard-inspect-button" onClick={() => inspect()}>
-                    Lihat
-                  </button>
-                  <div ref={discardRef} className={`pile-stack ${canTake ? "take-cue" : ""}`}>
-                    {latestDiscard ? (
-                      <button type="button" className="discard-main-card" disabled={!canTake} onClick={() => void onDraw("discard")} aria-label="Ambil buangan terbaru">
-                        <CardView card={latestDiscard} className="pile-card" />
-                      </button>
-                    ) : (
-                      <div className="discard-pile-placeholder"><span>Kartu buangan</span></div>
-                    )}
-                  </div>
-                  {canDiscard && !ended && (
-                    <span className="drop-hint">↓ Lepas di sini untuk buang</span>
-                  )}
-                </DiscardDropZone>
               </div>
 
               {error && <p className="error-toast">{error}</p>}
@@ -753,6 +836,7 @@ export function GameTable({
             onSelect={onSelect}
             handRef={handRef}
             canDiscard={canDiscard}
+            isDragging={dragId != null}
             onDiscardSelected={() => {
               if (!selectedId) return;
               void onDiscard(selectedId);
@@ -768,7 +852,7 @@ export function GameTable({
         </DragOverlay>
       </DndContext>
 
-      {ended && (winRevealUntil != null && nyagaObservedWin ? (
+      {ended && (showingWinReveal ? (
         <div className="win-overlay win-reveal-overlay" role="status" aria-live="assertive">
           <div className="win-reveal-card">
             <span className="win-reveal-kicker">NYAGA · KARTU COCOK</span>
@@ -776,11 +860,18 @@ export function GameTable({
             <CardView card={publicState.winningCard!} className="win-reveal-art" />
             <strong className="win-reveal-card-name">{baliName(publicState.winningCard!.cardId)}</strong>
             <p>{current?.name} mengambil kartu ini dari deck. Nyaga langsung menang.</p>
-            <span className="win-reveal-countdown">Hasil dalam {Math.max(1, Math.ceil((winRevealUntil - winRevealNow) / 1000))}…</span>
+            <span className="win-reveal-countdown">Hasil dalam {winRevealUntil == null ? 3 : Math.max(1, Math.ceil((winRevealUntil - winRevealNow) / 1000))}…</span>
           </div>
         </div>
       ) : (
         <div className="win-overlay">
+          {winner && <div className="victory-confetti" aria-hidden="true">
+            {Array.from({ length: 42 }, (_, i) => <i key={i} style={{
+              left: ((i * 37) % 100) + "%",
+              animationDelay: (((i * 7) % 22) / 10) + "s",
+              animationDuration: (3.2 + ((i * 13) % 20) / 10) + "s",
+            }} />)}
+          </div>}
           <div className="win-modal win-modal-wide">
             <header className="win-modal-header">
               <div>
@@ -789,9 +880,14 @@ export function GameTable({
                   {!winner ? "Nyapih · Seri" : winner.id === playerId ? "Anda Menang!" : "Permainan Selesai"}
                 </h2>
               </div>
-              <button type="button" className="win-modal-close" onClick={onLeave} aria-label="Tutup hasil dan kembali">
-                ×
-              </button>
+              <div className="win-modal-header-actions">
+                <button type="button" className="win-play-again-btn" onClick={() => void handlePlayAgain()} disabled={rematchPending}>
+                  {rematchPending ? "Menyiapkan…" : "Main lagi"}
+                </button>
+                <button type="button" className="win-modal-close" onClick={onLeave} aria-label="Tutup hasil dan kembali">
+                  ×
+                </button>
+              </div>
             </header>
             <p>
               {winner ? <strong>{winner.name} · {publicState.result} · {publicState.result === "Ngandang" ? 2 : 1} poin</strong> : "Kocokan habis tanpa pemenang."}
@@ -877,11 +973,25 @@ export function GameTable({
             </div>
 
             <div className="row win-modal-actions" style={{ justifyContent: "center", marginTop: 12 }}>
-              <button type="button" onClick={onLeave}>Kembali ke beranda</button>
+              <button type="button" className="secondary" onClick={onLeave}>Keluar</button>
             </div>
           </div>
         </div>
       ))}
+      {ended && rematchInvite && (
+        <div className="rematch-invite-overlay" role="dialog" aria-modal="true" aria-labelledby="rematch-invite-title">
+          <div className="rematch-invite-card">
+            <span className="win-modal-kicker">AJAKAN MAIN LAGI</span>
+            <h2 id="rematch-invite-title">{rematchInvite.fromName} mengajak rematch</h2>
+            <p>{rematchInvite.roomName ? "Masuk ke meja baru ‘" + rematchInvite.roomName + "’?" : "Masuk ke room baru bersama pemain dari pertandingan ini?"}</p>
+            {error && <p className="error-toast">{error}</p>}
+            <div className="row rematch-invite-actions">
+              <button type="button" onClick={onAcceptRematch}>Terima &amp; masuk</button>
+              <button type="button" className="secondary" onClick={onDeclineRematch}>Tidak dulu</button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
     </>
   );

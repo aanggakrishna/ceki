@@ -34,3 +34,30 @@ export function playCardSound(action: "draw" | "discard") {
   };
   source.start();
 }
+
+export function playVictorySound() {
+  if (context?.state !== "running") return;
+  const startAt = context.currentTime + 0.025;
+  const notes = [
+    { frequency: 523.25, at: 0, duration: 0.34 },
+    { frequency: 659.25, at: 0.12, duration: 0.38 },
+    { frequency: 783.99, at: 0.24, duration: 0.42 },
+    { frequency: 1046.5, at: 0.39, duration: 0.72 },
+  ];
+  for (const note of notes) {
+    const oscillator = context.createOscillator();
+    const gain = context.createGain();
+    oscillator.type = "sine";
+    oscillator.frequency.setValueAtTime(note.frequency, startAt + note.at);
+    gain.gain.setValueAtTime(0.0001, startAt + note.at);
+    gain.gain.exponentialRampToValueAtTime(0.12, startAt + note.at + 0.025);
+    gain.gain.exponentialRampToValueAtTime(0.0001, startAt + note.at + note.duration);
+    oscillator.connect(gain).connect(context.destination);
+    oscillator.onended = () => {
+      oscillator.disconnect();
+      gain.disconnect();
+    };
+    oscillator.start(startAt + note.at);
+    oscillator.stop(startAt + note.at + note.duration + 0.02);
+  }
+}

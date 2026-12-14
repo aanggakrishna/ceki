@@ -10,7 +10,9 @@ import {
   applyAction,
   autoPlayIdleTurn,
   createLobbyState,
+  pauseGame,
   removePlayer,
+  resumeGame,
   startGame,
   toPrivateView,
   toPublicState,
@@ -32,8 +34,10 @@ interface Room {
   /** Seat index when timer was armed — ignore stale firings */
   timerSeat: number | null;
   timerPhase: string | null;
+  pauseTimer: ReturnType<typeof setTimeout> | null;
   startTimer: ReturnType<typeof setInterval> | null;
   startDeadlineAt: number | null;
+  rematchRoomCode?: string;
 }
 
 const rooms = new Map<string, Room>();
@@ -107,10 +111,31 @@ function clearTurnTimer(room: Room): void {
   room.timerPhase = null;
 }
 
+function clearPauseTimer(room: Room): void {
+  if (room.pauseTimer != null) clearTimeout(room.pauseTimer);
+  room.pauseTimer = null;
+}
+
+function armPauseTimer(io: Server, room: Room): void {
+  clearPauseTimer(room);
+  const deadline = room.state.pauseDeadlineAt;
+  if (room.state.pausedById == null || deadline == null) return;
+  room.pauseTimer = setTimeout(() => {
+    if (room.state.pauseDeadlineAt !== deadline || room.state.pausedById == null) return;
+    if (Date.now() < deadline) return armPauseTimer(io, room);
+    const resumed = resumeGame(room.state, room.state.pausedById, Date.now(), true);
+    if (!resumed.ok) return;
+    room.state = resumed.state;
+    room.pauseTimer = null;
+    afterGameMutation(io, room);
+  }, Math.max(0, deadline - Date.now()));
+}
+
 function armTurnTimer(io: Server, room: Room): void {
   clearTurnTimer(room);
   const { state } = room;
   if (
+    state.pausedById != null ||
     state.phase !== "turn_choose_source" &&
     state.phase !== "turn_must_discard"
   ) {
@@ -169,7 +194,8 @@ function onTurnTimeout(io: Server, room: Room): void {
 function afterGameMutation(io: Server, room: Room): void {
   if (room.state.phase === "ended") count("finished");
   emitRoom(io, room);
-  armTurnTimer(io, room);
+  if (room.state.pausedById != null) armPauseTimer(io, room);
+  else armTurnTimer(io, room);
 }
 
 const app = express();
@@ -225,6 +251,97 @@ io.on("connection", (socket) => {
   });
 
   socket.emit("cards:updated", catalog());
+  socket.on("room:rematch:request", (_payload, ack?: (r: unknown) => void) => {
+    const previousRoom = findRoomBySocket(socket.id);
+    if (!previousRoom) return ack?.({ ok: false, error: "Not in a room" });
+    if (previousRoom.state.phase !== "ended") {
+      return ack?.({ ok: false, error: "Pertandingan belum selesai" });
+    }
+    const playerId = previousRoom.sockets.get(socket.id)!;
+    const player = previousRoom.state.players.find((p) => p.id === playerId);
+    if (!player) return ack?.({ ok: false, error: "Pemain tidak ditemukan" });
+
+    let nextRoom = previousRoom.rematchRoomCode
+      ? rooms.get(previousRoom.rematchRoomCode)
+      : undefined;
+    let created = false;
+    if (!nextRoom || nextRoom.state.phase !== "waiting") {
+      const code = makeCode();
+      const state = createLobbyState({
+        ownerId: playerId,
+        ownerName: player.name,
+        maxPlayers: previousRoom.state.maxPlayers,
+        roomCode: code,
+        roomName: previousRoom.state.roomName || ("Rematch " + code),
+        visibility: previousRoom.state.visibility,
+      });
+      nextRoom = {
+        code,
+        state,
+        sockets: new Map(),
+        turnTimer: null,
+        timerSeat: null,
+        timerPhase: null,
+        pauseTimer: null,
+        startTimer: null,
+        startDeadlineAt: null,
+      };
+      rooms.set(code, nextRoom);
+      previousRoom.rematchRoomCode = code;
+      count("rooms");
+      created = true;
+    }
+
+    if (!created && !nextRoom.state.players.some((p) => p.id === playerId)) {
+      const added = addPlayer(nextRoom.state, { id: playerId, name: player.name, kind: "human" });
+      if (!added.ok) return ack?.({ ok: false, error: added.error });
+      nextRoom.state = added.state;
+    }
+    previousRoom.sockets.delete(socket.id);
+    socket.leave(previousRoom.code);
+    nextRoom.sockets.set(socket.id, playerId);
+    socket.join(nextRoom.code);
+    if (created) {
+      for (const [otherSocketId, otherPlayerId] of previousRoom.sockets) {
+        const other = previousRoom.state.players.find((p) => p.id === otherPlayerId);
+        if (other && other.kind === "human") {
+          io.to(otherSocketId).emit("room:rematch-invite", {
+            code: nextRoom.code,
+            fromName: player.name,
+            roomName: nextRoom.state.roomName,
+          });
+        }
+      }
+    }
+    ack?.({ ok: true, code: nextRoom.code, playerId });
+    emitRoom(io, nextRoom);
+    broadcastLobby(io);
+  });
+
+  socket.on("room:rematch:accept", (payload: { code: string }, ack?: (r: unknown) => void) => {
+    const previousRoom = findRoomBySocket(socket.id);
+    const code = (payload.code || "").toUpperCase().trim();
+    const nextRoom = rooms.get(code);
+    if (!previousRoom || !nextRoom || previousRoom.rematchRoomCode !== code ||
+      previousRoom.state.phase !== "ended" || nextRoom.state.phase !== "waiting") {
+      return ack?.({ ok: false, error: "Undangan main lagi sudah tidak berlaku" });
+    }
+    const playerId = previousRoom.sockets.get(socket.id)!;
+    const player = previousRoom.state.players.find((p) => p.id === playerId);
+    if (!player) return ack?.({ ok: false, error: "Pemain tidak ditemukan" });
+    if (!nextRoom.state.players.some((p) => p.id === playerId)) {
+      const added = addPlayer(nextRoom.state, { id: playerId, name: player.name, kind: "human" });
+      if (!added.ok) return ack?.({ ok: false, error: added.error });
+      nextRoom.state = added.state;
+    }
+    previousRoom.sockets.delete(socket.id);
+    socket.leave(previousRoom.code);
+    nextRoom.sockets.set(socket.id, playerId);
+    socket.join(nextRoom.code);
+    ack?.({ ok: true, code, playerId });
+    emitRoom(io, nextRoom);
+    broadcastLobby(io);
+  });
   socket.on(
     "room:create",
     (
@@ -258,6 +375,7 @@ io.on("connection", (socket) => {
         turnTimer: null,
         timerSeat: null,
         timerPhase: null,
+        pauseTimer: null,
         startTimer: null,
         startDeadlineAt: null,
       };
@@ -371,7 +489,10 @@ io.on("connection", (socket) => {
         private: toPrivateView(room.state, playerId),
       });
       emitRoom(io, room);
-      if (
+      if (room.state.pausedById != null) {
+        clearTurnTimer(room);
+        armPauseTimer(io, room);
+      } else if (
         room.state.phase === "turn_choose_source" ||
         room.state.phase === "turn_must_discard"
       ) {
@@ -405,6 +526,30 @@ io.on("connection", (socket) => {
     ack?.({ ok: true });
     afterGameMutation(io, room);
     broadcastLobby(io);
+  });
+
+  socket.on("game:pause", (_payload, ack?: (r: unknown) => void) => {
+    const room = findRoomBySocket(socket.id);
+    if (!room) return ack?.({ ok: false, error: "Not in a room" });
+    const playerId = room.sockets.get(socket.id)!;
+    const result = pauseGame(room.state, playerId);
+    if (!result.ok) return ack?.({ ok: false, error: result.error });
+    room.state = result.state;
+    clearTurnTimer(room);
+    ack?.({ ok: true });
+    afterGameMutation(io, room);
+  });
+
+  socket.on("game:resume", (_payload, ack?: (r: unknown) => void) => {
+    const room = findRoomBySocket(socket.id);
+    if (!room) return ack?.({ ok: false, error: "Not in a room" });
+    const playerId = room.sockets.get(socket.id)!;
+    const result = resumeGame(room.state, playerId);
+    if (!result.ok) return ack?.({ ok: false, error: result.error });
+    room.state = result.state;
+    clearPauseTimer(room);
+    ack?.({ ok: true });
+    afterGameMutation(io, room);
   });
 
   socket.on(
@@ -565,6 +710,7 @@ function leaveCurrentRoom(
     // Keep mid-game room a bit for refresh; drop empty waiting rooms
     if (room.state.phase === "waiting" || room.state.phase === "ended") {
       clearTurnTimer(room);
+      clearPauseTimer(room);
       clearStartCountdown(room);
       rooms.delete(room.code);
     }

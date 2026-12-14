@@ -31,13 +31,11 @@ const defaults = Object.fromEntries(CARD_DEFS.map(c => [c.id, c.names.local_bali
 const savedCatalog = db.prepare("SELECT names FROM catalog WHERE id=1").get() as { names: string } | undefined;
 if (!savedCatalog) {
   db.prepare("INSERT INTO catalog VALUES (1,?,0)").run(JSON.stringify(defaults));
-  db.prepare("INSERT OR IGNORE INTO migrations VALUES (?)").run("swap-ban1-white-flower-v1");
-} else if (!db.prepare("SELECT 1 FROM migrations WHERE key=?").get("swap-ban1-white-flower-v1")) {
-  const savedNames = JSON.parse(savedCatalog.names) as Record<string, string>;
-  [savedNames.ban_1, savedNames.white_flower] = [savedNames.white_flower, savedNames.ban_1];
+  db.prepare("INSERT OR IGNORE INTO migrations VALUES (?)").run("master-card-catalog-v2");
+} else if (!db.prepare("SELECT 1 FROM migrations WHERE key=?").get("master-card-catalog-v2")) {
   db.prepare("UPDATE catalog SET names=?, revision=revision+1 WHERE id=1")
-    .run(JSON.stringify(savedNames));
-  db.prepare("INSERT INTO migrations VALUES (?)").run("swap-ban1-white-flower-v1");
+    .run(JSON.stringify(defaults));
+  db.prepare("INSERT INTO migrations VALUES (?)").run("master-card-catalog-v2");
 }
 export function catalog() {
   const row = db.prepare("SELECT names, revision FROM catalog WHERE id=1").get()!;
