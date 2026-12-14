@@ -25,7 +25,7 @@
       "suit": "ban",
       "rank": 1,
       "kind": "number",
-      "frameIndex": 1,
+      "frameIndex": null,
       "combinationKey": "ban_1",
       "names": {
         "international": {
@@ -592,7 +592,7 @@
       "suit": "honor",
       "rank": null,
       "kind": "honor",
-      "frameIndex": null,
+      "frameIndex": 1,
       "combinationKey": "old_thousand",
       "names": {
         "international": {
@@ -613,7 +613,7 @@
       "suit": "honor",
       "rank": null,
       "kind": "honor",
-      "frameIndex": null,
+      "frameIndex": 1,
       "combinationKey": "red_flower",
       "names": {
         "international": {
@@ -634,7 +634,7 @@
       "suit": "honor",
       "rank": null,
       "kind": "honor",
-      "frameIndex": null,
+      "frameIndex": 1,
       "combinationKey": "white_flower",
       "names": {
         "international": {

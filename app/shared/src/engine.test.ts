@@ -16,13 +16,13 @@ function c(cardId: string, n = 0): CardInstance {
 }
 
 describe("melds", () => {
-  it("forms frame group across suits", () => {
-    const meld = canFormMeld([c("ban_1"), c("sok_1"), c("tong_1")]);
+  it("forms frame group with White Flower replacing Ban 1", () => {
+    const meld = canFormMeld([c("white_flower"), c("sok_1"), c("tong_1")]);
     expect(meld?.kind).toBe("serigat");
     expect(meld?.key).toBe("1");
   });
 
-  it("forms exact soca and the special honor family", () => {
+  it("forms exact soca and the special family with Ban 1", () => {
     expect(
       canFormMeld([
         c("old_thousand"),
@@ -31,7 +31,7 @@ describe("melds", () => {
       ])?.kind
     ).toBe("soca");
     expect(
-      canFormMeld([c("old_thousand"), c("red_flower"), c("white_flower")])
+      canFormMeld([c("old_thousand"), c("red_flower"), c("ban_1")])
         ?.kind
     ).toBe("serigat");
   });

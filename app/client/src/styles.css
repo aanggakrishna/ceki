@@ -1997,10 +1997,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, .hand-card-wrap
   }
   .live-grid button:nth-last-child(-n+2):nth-child(odd), .live-grid button:last-child { aspect-ratio:1/2.16; }
   .live-grid .card { position:absolute; top:0; width:100%; height:auto; aspect-ratio:1/2.16; touch-action:pan-y; }
-  .live-grid small {
-    position:absolute; inset:0 0 auto; border-radius:4px 4px 0 0; color:#fff2ce;
-    background:#08221bea; font-size:10px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
-  }
+  .live-grid small { display:none; }
   .live-grid button:is(:hover,:focus-visible) { z-index:2; }
 }
 @media (min-width:1100px) and (max-width:1443px) and (min-height:580px) {

@@ -18,7 +18,7 @@ export const CARD_DEFS: CardDef[] = [
       suit,
       rank,
       kind: "number" as const,
-      frameIndex: rank,
+      frameIndex: suit === "ban" && rank === 1 ? null : rank,
       combinationKey: `${suit}_${rank}`,
       names: {
         international: {
@@ -64,7 +64,7 @@ export const CARD_DEFS: CardDef[] = [
     suit: "honor",
     rank: null,
     kind: "honor",
-    frameIndex: null,
+    frameIndex: 1,
     combinationKey: "white_flower",
     names: {
       international: { primary: "White Flower", aliases: [] },
