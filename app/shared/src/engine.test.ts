@@ -8,7 +8,7 @@ import {
   isWinningHand,
   isCekiHand,
 } from "./engine.js";
-import { canFormMeld, findAllMeldPartition } from "./groups.js";
+import { getWaits, completeWait, canFormMeld, findAllMeldPartition } from "./groups.js";
 import type { CardInstance } from "./types.js";
 
 function c(cardId: string, n = 0): CardInstance {
@@ -22,7 +22,7 @@ describe("melds", () => {
     expect(meld?.key).toBe("1");
   });
 
-  it("forms exact soca and rejects mixed honors", () => {
+  it("forms exact soca and the special honor family", () => {
     expect(
       canFormMeld([
         c("old_thousand"),
@@ -33,7 +33,7 @@ describe("melds", () => {
     expect(
       canFormMeld([c("old_thousand"), c("red_flower"), c("white_flower")])
         ?.kind
-    ).toBeUndefined();
+    ).toBe("serigat");
   });
 
   it("detects a mecari win when the pair completes to a soca", () => {
@@ -205,5 +205,42 @@ describe("engine", () => {
     expect(r.state.players[0]!.hand.length).toBe(12);
     expect(r.state.winnerId).toBe("a");
     expect(r.state.winningCard?.cardId).toBe("ban_4");
+  });
+});
+
+describe("Jembrana", () => {
+  const trio = (id: string) => [c(id), c(id,1), c(id,2)];
+  const mixed = [c("ban_3"), c("tong_3"), c("sok_3")];
+  const base = [...trio("ban_1"), ...trio("ban_2"), ...mixed];
+  const five = [c("ban_4"), c("ban_4",1), c("sok_4"), c("sok_4",1), c("tong_4")];
+
+  it("allows nyaga with different faces of a single edge only", () => {
+    const hand = [...base, c("ban_4"), c("tong_4")];
+    expect(completeWait(hand, c("sok_4"))?.last.kind).toBe("serigat");
+    expect(completeWait(hand, c("tong_4",1))?.last.kind).toBe("serigat-dua");
+    expect(completeWait(hand, c("sok_5"))).toBeNull();
+  });
+
+  it("requires choosing one medua for either lima", () => {
+    for (const second of [mixed, trio("ban_2")]) {
+      const hand = [...trio("ban_1"), ...second, ...five];
+      expect(getWaits(hand).map(w => w.targets)).toEqual([["ban_4"], ["sok_4"]]);
+      expect(completeWait(hand, c("sok_4",2))).toBeNull();
+      expect(completeWait(hand, c("ban_4",2))?.wait.lima).toBe(true);
+    }
+  });
+
+  it("awards a matching self-draw first, cut-in otherwise, and a draw on exhaustion", () => {
+    const state = createOfflineGame({humanId:"a",humanName:"A",botCount:1,seed:42});
+    state.readyAt = 0;
+    state.players[0]!.hand = [...base, c("ban_4"), c("ban_4",1)];
+    state.players[1]!.hand = [...trio("ban_6"), ...trio("ban_7"),
+      c("ban_8"), c("tong_8"), c("sok_8"), c("tong_4"), c("sok_4")];
+    const draw = (cardId: string) => applyAction({...state,stock:[c(cardId,3)]},
+      {type:"DRAW",source:"stock",playerId:"a"}).state;
+    expect(draw("ban_4")).toMatchObject({winnerId:"a",result:"Ngandang"});
+    state.players[0]!.hand[10] = c("ban_9");
+    expect(draw("ban_4")).toMatchObject({winnerId:"bot-1",result:"Ngambah"});
+    expect(draw("tong_9")).toMatchObject({winnerId:null,result:"Nyapih",phase:"ended"});
   });
 });

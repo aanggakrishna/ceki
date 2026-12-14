@@ -27,7 +27,7 @@ export function CardCatalog({ onClose }: { onClose: () => void }) {
 
 export function GameGuide({ hand }: { hand: CardInstance[] }) {
   const [enabled, setEnabled] = useState(false);
-  const waiting = getWaitingHand(hand);
+  const waiting = useMemo(() => enabled ? getWaitingHand(hand) : null, [enabled, hand]);
   // Find the largest collection of disjoint melds in the current hand.
   function groups(cards: CardInstance[]): { soca: number; serigat: number } {
     if (cards.length < 3) return { soca: 0, serigat: 0 };
@@ -37,7 +37,8 @@ export function GameGuide({ hand }: { hand: CardInstance[] }) {
         const meld = canFormMeld([cards[0]!, cards[j]!, cards[k]!]);
         if (!meld) continue;
         const rest = groups(cards.filter((_, i) => i !== 0 && i !== j && i !== k));
-        rest[meld.kind]++;
+        if (meld.kind === "soca") rest.soca++;
+        else rest.serigat++;
         if (rest.soca + rest.serigat > best.soca + best.serigat) best = rest;
       }
     }
@@ -48,8 +49,9 @@ export function GameGuide({ hand }: { hand: CardInstance[] }) {
     <button className="secondary" aria-pressed={enabled} onClick={() => setEnabled(!enabled)}>Bantuan {enabled ? "ON" : "OFF"}</button>
     {count && <div role="status">
       <strong>Mecari · Soca {count.soca}/1 · Serigat {count.serigat}/2<br />Nyaga · Soca {count.soca}/2 · Serigat {count.serigat}/1</strong>
-      <p>Target mecari: 1 soca + 2 serigat + 1 pasangan. Target nyaga: 2 soca + 1 serigat + 1 pasangan.</p>
-      <p>{waiting ? waiting.type.toUpperCase() + " — tunggu " + getCardDef(waiting.pairCardId).names.local_bali.primary + " untuk menang." : "Susun tiga kelompok dan satu pasangan kembar, lalu lengkapi pasangan itu untuk menang."}</p>
+      <p>Mecari perlu satu pasangan kembar. Nyaga cukup dua kartu setepi. Keduanya menang lewat bukaan kocokan.</p>
+      <p>{waiting ? "Tunggu " + waiting.targets.map(id => getCardDef(id).names.local_bali.primary).join(" / ") : "Susun tiga kelompok dan sisakan dua kartu tunggu."}</p>
+      {waiting?.lima && <p>Pilih salah satu pasangan di bawah meja. Pasangan terdepan menjadi carian atau jagaan.</p>}
     </div>}
   </aside>;
 }

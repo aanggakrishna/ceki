@@ -75,6 +75,7 @@ export interface PublicGameState {
   discardPiles: Record<string, CardInstance[]>;
   discardOrder: string[];
   winnerId: string | null;
+  result?: "Ngandang" | "Ngambah" | "Nyapih";
   lastAction: string | null;
   drawnCardVisible: boolean;
   maxPlayers: number;
@@ -90,13 +91,13 @@ export interface PublicGameState {
   revealedHands: Record<string, CardInstance[]> | null;
   /** Melds for each player when ended (null entry = cannot cleanly group). */
   revealedMelds: Record<string, RevealedMeld[] | null> | null;
-  /** Card that completed the winner's medua pair into a soca. */
+  /** Card that completed the winning group. */
   winningCard: CardInstance | null;
 }
 
 /** Serializable meld for end-game UI. */
 export interface RevealedMeld {
-  kind: "soca" | "serigat";
+  kind: "soca" | "serigat" | "serigat-dua";
   key: string;
   cards: CardInstance[];
   /** True if this group contains the completing card. */
@@ -124,6 +125,7 @@ export interface FullGameState {
   drawnCard: CardInstance | null;
   drawSource: DrawSource | null;
   winnerId: string | null;
+  result?: "Ngandang" | "Ngambah" | "Nyapih";
   lastAction: string | null;
   maxPlayers: number;
   ownerId: string | null;
@@ -133,7 +135,7 @@ export interface FullGameState {
   rngSeed: number;
   /** Epoch ms deadline for current phase of the turn (idle timeout). */
   turnDeadlineAt: number | null;
-  /** Card drawn to complete a medua pair into a soca. */
+  /** Card drawn to complete the winning group. */
   winningCard: CardInstance | null;
 }
 

@@ -180,6 +180,16 @@ export function useOfflineGame() {
     }, BOT_THINK_MS);
   }, [applyWithAnim]);
 
+  // Resume an overdue bot after a suspended tab or interrupted animation.
+  useEffect(() => {
+    if (!state?.turnDeadlineAt || state.players[state.currentSeat]?.kind !== "bot") return;
+    const deadline = state.turnDeadlineAt;
+    const timer = window.setTimeout(() => {
+      if (stateRef.current?.turnDeadlineAt === deadline) scheduleBots();
+    }, Math.max(100, deadline - Date.now()));
+    return () => clearTimeout(timer);
+  }, [state?.turnDeadlineAt, state?.currentSeat, scheduleBots]);
+
   // Human AFK timeout (same rule as online): auto draw stock + discard that card
   useEffect(() => {
     if (!state) return;

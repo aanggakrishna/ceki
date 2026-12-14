@@ -1,5 +1,15 @@
 import type { CardDef, CardInstance } from "./types.js";
 
+const LOCAL_BALI_NAMES: Record<string, string> = {
+  ban_1: "Cakra", ban_2: "Bug Dua", ban_3: "Bug Telu", ban_4: "Bug Belah",
+  ban_5: "Pau", ban_6: "Pis Nem", ban_7: "Pis Tu", ban_8: "Pis Tus", ban_9: "Sanga",
+  sok_1: "Kunci", sok_2: "Sengkek", sok_3: "Gunung", sok_4: "Sangkap",
+  sok_5: "Sumpul", sok_6: "Mer", sok_7: "Merenying", sok_8: "Manis", sok_9: "Gesar",
+  tong_1: "Raja", tong_2: "Plik", tong_3: "Caling", tong_4: "Gendot",
+  tong_5: "Bongkar", tong_6: "Leteng", tong_7: "Ringgit", tong_8: "Manak", tong_9: "Kau",
+  old_thousand: "Likas", red_flower: "Lojor", white_flower: "Cina",
+};
+
 /** Minimal card catalog so shared works without JSON load. */
 export const CARD_DEFS: CardDef[] = [
   ...([1, 2, 3, 4, 5, 6, 7, 8, 9] as const).flatMap((rank) =>
@@ -16,7 +26,7 @@ export const CARD_DEFS: CardDef[] = [
           aliases: [],
         },
         local_bali: {
-          primary: `${suit[0]!.toUpperCase()}${suit.slice(1)} ${rank}`,
+          primary: LOCAL_BALI_NAMES[`${suit}_${rank}`]!,
           aliases: [],
         },
         other: {},
