@@ -9,11 +9,21 @@ import {
   isCekiHand,
 } from "./engine.js";
 import { getWaits, completeWait, canFormMeld, findAllMeldPartition } from "./groups.js";
+import { cardImagePath, getCardDef } from "./deck.js";
 import type { CardInstance } from "./types.js";
 
 function c(cardId: string, n = 0): CardInstance {
   return { instanceId: `${cardId}#${n}`, cardId };
 }
+
+describe("card mapping", () => {
+  it("swaps Ban 1 and White Flower art and Bali names", () => {
+    expect(cardImagePath("ban_1")).toBe("/cards/honor/white_flower.jpg");
+    expect(cardImagePath("white_flower")).toBe("/cards/suit/ban/ban_1.jpg");
+    expect(getCardDef("ban_1").names.local_bali.primary).toBe("Cina");
+    expect(getCardDef("white_flower").names.local_bali.primary).toBe("Cakra");
+  });
+});
 
 describe("melds", () => {
   it("forms frame group with White Flower replacing Ban 1", () => {

@@ -14,6 +14,7 @@ db.exec(`
   CREATE TABLE IF NOT EXISTS counters (key TEXT PRIMARY KEY, total INTEGER NOT NULL);
   CREATE TABLE IF NOT EXISTS players (hash TEXT PRIMARY KEY);
   CREATE TABLE IF NOT EXISTS catalog (id INTEGER PRIMARY KEY, names TEXT NOT NULL, revision INTEGER NOT NULL);
+  CREATE TABLE IF NOT EXISTS migrations (key TEXT PRIMARY KEY);
 `);
 const increment = db.prepare("INSERT INTO counters VALUES (?,1) ON CONFLICT(key) DO UPDATE SET total=total+1");
 const register = db.prepare("INSERT OR IGNORE INTO players VALUES (?)");
@@ -27,7 +28,17 @@ export function count(key: "rooms" | "online" | "offline" | "finished", ids: str
 }
 
 const defaults = Object.fromEntries(CARD_DEFS.map(c => [c.id, c.names.local_bali.primary]));
-db.prepare("INSERT OR IGNORE INTO catalog VALUES (1,?,0)").run(JSON.stringify(defaults));
+const savedCatalog = db.prepare("SELECT names FROM catalog WHERE id=1").get() as { names: string } | undefined;
+if (!savedCatalog) {
+  db.prepare("INSERT INTO catalog VALUES (1,?,0)").run(JSON.stringify(defaults));
+  db.prepare("INSERT OR IGNORE INTO migrations VALUES (?)").run("swap-ban1-white-flower-v1");
+} else if (!db.prepare("SELECT 1 FROM migrations WHERE key=?").get("swap-ban1-white-flower-v1")) {
+  const savedNames = JSON.parse(savedCatalog.names) as Record<string, string>;
+  [savedNames.ban_1, savedNames.white_flower] = [savedNames.white_flower, savedNames.ban_1];
+  db.prepare("UPDATE catalog SET names=?, revision=revision+1 WHERE id=1")
+    .run(JSON.stringify(savedNames));
+  db.prepare("INSERT INTO migrations VALUES (?)").run("swap-ban1-white-flower-v1");
+}
 export function catalog() {
   const row = db.prepare("SELECT names, revision FROM catalog WHERE id=1").get()!;
   return { names: { ...defaults, ...JSON.parse(String(row.names)) }, revision: Number(row.revision) };

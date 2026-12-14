@@ -1,13 +1,13 @@
 import type { CardDef, CardInstance } from "./types.js";
 
 const LOCAL_BALI_NAMES: Record<string, string> = {
-  ban_1: "Cakra", ban_2: "Bug Dua", ban_3: "Bug Telu", ban_4: "Bug Belah",
+  ban_1: "Cina", ban_2: "Bug Dua", ban_3: "Bug Telu", ban_4: "Bug Belah",
   ban_5: "Pau", ban_6: "Pis Nem", ban_7: "Pis Tu", ban_8: "Pis Tus", ban_9: "Sanga",
   sok_1: "Kunci", sok_2: "Sengkek", sok_3: "Gunung", sok_4: "Sangkap",
   sok_5: "Sumpul", sok_6: "Mer", sok_7: "Merenying", sok_8: "Manis", sok_9: "Gesar",
   tong_1: "Raja", tong_2: "Plik", tong_3: "Caling", tong_4: "Gendot",
   tong_5: "Bongkar", tong_6: "Leteng", tong_7: "Ringgit", tong_8: "Manak", tong_9: "Kau",
-  old_thousand: "Likas", red_flower: "Lojor", white_flower: "Cina",
+  old_thousand: "Likas", red_flower: "Lojor", white_flower: "Cakra",
 };
 
 /** Minimal card catalog so shared works without JSON load. */
@@ -68,7 +68,7 @@ export const CARD_DEFS: CardDef[] = [
     combinationKey: "white_flower",
     names: {
       international: { primary: "White Flower", aliases: [] },
-      local_bali: { primary: "Cina", aliases: [] },
+      local_bali: { primary: "Cakra", aliases: [] },
       other: {},
     },
   },
@@ -83,6 +83,9 @@ export function getCardDef(cardId: string): CardDef {
 }
 
 export function cardImagePath(cardId: string): string {
+  // Ban 1 and White Flower artwork is intentionally mapped to the opposite IDs.
+  if (cardId === "ban_1") return "/cards/honor/white_flower.jpg";
+  if (cardId === "white_flower") return "/cards/suit/ban/ban_1.jpg";
   const def = getCardDef(cardId);
   if (def.suit === "honor") return `/cards/honor/${cardId}.jpg`;
   return `/cards/suit/${def.suit}/${cardId}.jpg`;
