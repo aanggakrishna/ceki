@@ -33,7 +33,7 @@ describe("melds", () => {
     expect(
       canFormMeld([c("old_thousand"), c("red_flower"), c("white_flower")])
         ?.kind
-    ).toBeNull();
+    ).toBeUndefined();
   });
 
   it("detects a mecari win when the pair completes to a soca", () => {
@@ -71,6 +71,31 @@ describe("melds", () => {
     ];
     expect(isCekiHand(hand)).toBe(true);
   });
+
+  it("detects both completed winning patterns from the full 12-card hand", () => {
+    const mecari = [
+      c("ban_1"), c("ban_1", 1), c("ban_1", 2),
+      c("ban_2"), c("ban_2", 1), c("ban_2", 2),
+      c("ban_3"), c("sok_3"), c("tong_3"),
+      c("ban_4"), c("sok_4"), c("tong_4"),
+    ];
+    const nyaga = [
+      c("ban_1"), c("ban_1", 1), c("ban_1", 2),
+      c("ban_2"), c("ban_2", 1), c("ban_2", 2),
+      c("ban_3"), c("ban_3", 1), c("ban_3", 2),
+      c("ban_4"), c("sok_4"), c("tong_4"),
+    ];
+    const invalidPattern = [
+      c("ban_1"), c("ban_1", 1), c("ban_1", 2),
+      c("ban_2"), c("sok_2"), c("tong_2"),
+      c("ban_3"), c("sok_3"), c("tong_3"),
+      c("ban_4"), c("sok_4"), c("tong_4"),
+    ];
+
+    expect(isWinningHand(mecari)).toBe(true);
+    expect(isWinningHand(nyaga)).toBe(true);
+    expect(isWinningHand(invalidPattern)).toBe(false);
+  });
 });
 
 describe("engine", () => {
@@ -85,6 +110,7 @@ describe("engine", () => {
     expect(state.players[0]!.hand.length).toBe(11);
     expect(state.players[1]!.hand.length).toBe(11);
     expect(state.stock.length).toBe(120 - 22);
+    state.readyAt = 0;
 
     const draw = applyAction(state, {
       type: "DRAW",
@@ -133,6 +159,7 @@ describe("engine", () => {
     });
     expect(state.phase).toBe("turn_choose_source");
     expect(state.currentSeat).toBe(0);
+    state.readyAt = 0;
     const handBefore = state.players[0]!.hand.length;
     const r = autoPlayIdleTurn(state);
     expect(r.ok).toBe(true);
@@ -144,7 +171,7 @@ describe("engine", () => {
     expect(state.lastAction).toContain("auto");
   });
 
-  it("allows the player to declare a mecari win after drawing", () => {
+  it("automatically wins when the draw completes a mecari hand", () => {
     let s = createLobbyState({ ownerId: "a", ownerName: "A", seed: 1 });
     s = addPlayer(s, { id: "b", name: "B" }).state;
     s = startGame(s).state;
@@ -167,19 +194,16 @@ describe("engine", () => {
     s.phase = "turn_choose_source";
     s.currentSeat = 0;
     s.drawnCard = null;
+    s.readyAt = 0;
     const r = applyAction(s, {
       type: "DRAW",
       source: "stock",
       playerId: "a",
     });
     expect(r.ok).toBe(true);
-    expect(r.state.phase).toBe("turn_must_discard");
+    expect(r.state.phase).toBe("ended");
     expect(r.state.players[0]!.hand.length).toBe(12);
-
-    const win = applyAction(r.state, { type: "DECLARE_WIN", playerId: "a" });
-    expect(win.ok).toBe(true);
-    expect(win.state.phase).toBe("ended");
-    expect(win.state.winnerId).toBe("a");
-    expect(win.state.winningCard?.cardId).toBe("ban_4");
+    expect(r.state.winnerId).toBe("a");
+    expect(r.state.winningCard?.cardId).toBe("ban_4");
   });
 });
