@@ -1,7 +1,7 @@
 import {
   SortableContext,
   arrayMove,
-  horizontalListSortingStrategy,
+  rectSortingStrategy,
   useSortable,
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
@@ -36,7 +36,7 @@ function SortableCard({
 
   return (
     <div
-      ref={setNodeRef}
+      ref={setNodeRef} data-card-id={card.instanceId}
       style={style}
       className={`hand-card-wrap ${selected ? "is-selected" : ""}`}
       {...attributes}
@@ -92,7 +92,7 @@ export function Hand({
           </button>
         )}
       </div>
-      <SortableContext items={ids} strategy={horizontalListSortingStrategy}>
+      <SortableContext items={ids} strategy={rectSortingStrategy}>
         <div className="hand">
           {cards.map((card) => (
             <SortableCard

@@ -50,6 +50,8 @@ export interface PublicRoomInfo {
   playerCount: number;
   maxPlayers: number;
   phase: GamePhase;
+  dealStartedAt?: number;
+  readyAt?: number;
 }
 
 export interface PublicGameState {
@@ -57,6 +59,8 @@ export interface PublicGameState {
   roomName?: string;
   visibility: RoomVisibility;
   phase: GamePhase;
+  dealStartedAt?: number;
+  readyAt?: number;
   players: Array<{
     id: string;
     name: string;
@@ -110,6 +114,8 @@ export interface PrivateView {
 
 export interface FullGameState {
   phase: GamePhase;
+  dealStartedAt?: number;
+  readyAt?: number;
   players: Player[];
   currentSeat: number;
   stock: CardInstance[];

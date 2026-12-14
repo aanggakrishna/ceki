@@ -1,3 +1,4 @@
+import { CardCatalog } from "./components/GameGuide";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { enableCardAudio } from "./lib/cardSound";
 import type { RoomVisibility } from "@ceki/shared";
@@ -14,9 +15,9 @@ import {
 } from "./lib/roomLink";
 
 type Screen =
+  | "catalog"
   | "home"
   | "offline-setup"
-  | "offline-countdown"
   | "offline-play"
   | "online-lobby"
   | "online-play"
@@ -43,7 +44,6 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
   const [roomName, setRoomName] = useState("");
   const [shareHint, setShareHint] = useState<string | null>(null);
   const [joiningLink, setJoiningLink] = useState(false);
-  const [offlineCountdown, setOfflineCountdown] = useState<number | null>(null);
   /** Room code from ?room=… — auto-join with the saved display name */
   const [pendingLinkCode, setPendingLinkCode] = useState<string | null>(() =>
     getRoomCodeFromUrl()
@@ -109,21 +109,6 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
     setShareHint(ok ? "Link undangan disalin" : "Tidak bisa menyalin link");
     window.setTimeout(() => setShareHint(null), 2500);
   }, []);
-
-  useEffect(() => {
-    if (screen !== "offline-countdown" || offlineCountdown == null) return;
-    if (offlineCountdown <= 0) {
-      offline.start({ name, botCount });
-      setSelectedId(null);
-      setOfflineCountdown(null);
-      setScreen("offline-play");
-      return;
-    }
-    const timer = window.setTimeout(() => {
-      setOfflineCountdown((current) => current == null ? null : current - 1);
-    }, 1000);
-    return () => window.clearTimeout(timer);
-  }, [screen, offlineCountdown, offline, name, botCount]);
 
   const confirmJoinFromLink = useCallback(() => {
     const code = pendingLinkCode ?? getRoomCodeFromUrl();
@@ -238,7 +223,8 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
             leaveOnline();
             setScreen("home");
           }}
-          error={online.error}
+          busy={!online.connected || online.rejoining}
+          error={!online.connected || online.rejoining ? "Menghubungkan kembali ke meja…" : online.error}
         />
       </div>
     );
@@ -376,20 +362,6 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
     );
   }
 
-  if (screen === "offline-countdown") {
-    return (
-      <div className="app-shell invite-joining-screen">
-        <div className="invite-joining-card countdown-card">
-          <span className="home-eyebrow">MEJA OFFLINE · LAWAN BOT</span>
-          <div className="countdown-number">{offlineCountdown ?? 10}</div>
-          <h1>Permainan dimulai</h1>
-          <p>Siapkan diri. Kartu akan dibagikan sebentar lagi.</p>
-          <button type="button" className="secondary" onClick={() => { setOfflineCountdown(null); setScreen("offline-setup"); }}>Batal</button>
-        </div>
-      </div>
-    );
-  }
-
   // ── Offline setup ─────────────────────────────────────────
   if (screen === "offline-setup") {
     return (
@@ -424,8 +396,8 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
             <button
               type="button"
               onClick={() => {
-                setOfflineCountdown(10);
-                setScreen("offline-countdown");
+                offline.start({ name, botCount });
+                setScreen("offline-play");
               }}
             >
               Mulai
@@ -626,6 +598,8 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
     );
   }
 
+  if (screen === "catalog") return <CardCatalog onClose={() => setScreen("home")} />;
+
   // ── Home ──────────────────────────────────────────────────
   return (
     <div className="app-shell home-screen">
@@ -633,7 +607,7 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
         <div className="home-hero-copy">
           <span className="home-eyebrow">PERMAINAN KARTU BALI</span>
           <h1>Ceki</h1>
-          <p>Pilih meja untuk bermain bersama teman atau berlatih melawan bot.</p>
+          <p>120 kartu · 2–5 pemain</p>
         </div>
         <div className="home-card-fan" aria-hidden="true">
           <CardView card={{ instanceId: "home-card-1", cardId: "ban_5" }} />
@@ -642,8 +616,9 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
         </div>
       </div>
       <div className="tutorial-entry-row">
+        <button type="button" className="secondary" onClick={() => setScreen("catalog")}>Daftar kartu</button>
         <button type="button" className="secondary tutorial-entry" onClick={onOpenTutorial}>
-          <span aria-hidden="true">✦</span> Lihat tutorial permainan
+          <span aria-hidden="true">✦</span> Cara main
         </button>
       </div>
       <div className="panel stack home-name-panel">
@@ -661,7 +636,7 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
           <span className="mode-icon" aria-hidden="true">♟</span>
 
           <h2>Lawan Bot</h2>
-          <p className="hint">Mulai cepat tanpa koneksi. Pilih jumlah bot dan asah strategi kapan saja.</p>
+          <p className="hint">Berlatih dengan 1–4 bot.</p>
           <button type="button" className="home-mode-button" onClick={() => setScreen("offline-setup")}>
             Main offline <span aria-hidden="true">→</span>
           </button>
@@ -670,15 +645,13 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
           <span className="mode-icon" aria-hidden="true">♣</span>
 
           <h2>Main Online</h2>
-          <p className="hint">Buat room atau masuk dengan kode. Bagikan tautan agar teman langsung bergabung.</p>
+          <p className="hint">Undang teman atau gabung dengan kode.</p>
           <button type="button" className="home-mode-button" onClick={() => setScreen("online-lobby")}>
-            Buka meja online <span aria-hidden="true">→</span>
+            Main online <span aria-hidden="true">→</span>
           </button>
         </div>
       </div>
-      <p className="hint home-footnote">
-        2–5 pemain · 120 kartu · Ceki Bali
-      </p>
+
     </div>
   );
 }

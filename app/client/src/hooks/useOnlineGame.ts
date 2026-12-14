@@ -14,6 +14,7 @@ import {
 } from "../lib/persist";
 
 type SyncPayload = {
+  serverNow?: number;
   public: PublicGameState;
   private: PrivateView | null;
   playerId: string;
@@ -46,9 +47,20 @@ export function useOnlineGame() {
 
   const wireSocket = useCallback((socket: Socket) => {
     socket.on("connect", () => setConnected(true));
-    socket.on("disconnect", () => setConnected(false));
+    socket.on("disconnect", () => {
+      rejoinAttempted.current = false;
+      setConnected(false);
+      setRejoining(false);
+    });
     socket.on("game:sync", (payload: SyncPayload) => {
-      setPublicState(payload.public);
+      const offset = payload.serverNow ? Date.now() - payload.serverNow : 0;
+      const state = payload.public;
+      setPublicState({
+        ...state,
+        readyAt: state.readyAt ? state.readyAt + offset : state.readyAt,
+        dealStartedAt: state.dealStartedAt ? state.dealStartedAt + offset : state.dealStartedAt,
+        turnDeadlineAt: state.turnDeadlineAt ? state.turnDeadlineAt + offset : null,
+      });
       setPrivateView(payload.private);
       setPlayerId(payload.playerId);
       if (payload.public.roomCode && payload.playerId) {
@@ -72,6 +84,7 @@ export function useOnlineGame() {
   useEffect(() => {
     const socket = io(socketUrl(), {
       path: "/socket.io",
+      tryAllTransports: true,
       transports: ["websocket", "polling"],
     });
     socketRef.current = socket;
@@ -110,6 +123,10 @@ export function useOnlineGame() {
           setRejoining(false);
           if (!res?.ok) {
             clearOnlineSession();
+            setPublicState(null);
+            setPrivateView(null);
+            setPlayerId(null);
+            setError(res?.error ?? "Meja tidak tersedia");
             resolve({ ok: false, error: res?.error });
             return;
           }
@@ -270,6 +287,7 @@ export function useOnlineGame() {
   }, []);
 
   const draw = useCallback((source: "stock" | "discard", discardPlayerId?: string) => {
+    if (!socketRef.current?.connected || rejoining) return;
     socketRef.current?.emit(
       "game:draw",
       { source, discardPlayerId },
@@ -278,9 +296,10 @@ export function useOnlineGame() {
         else setError(null);
       }
     );
-  }, []);
+  }, [rejoining]);
 
   const discard = useCallback((instanceId: string) => {
+    if (!socketRef.current?.connected || rejoining) return;
     socketRef.current?.emit(
       "game:discard",
       { instanceId },
@@ -289,7 +308,7 @@ export function useOnlineGame() {
         else setError(null);
       }
     );
-  }, []);
+  }, [rejoining]);
 
   const declareWin = useCallback(() => {
     socketRef.current?.emit(
@@ -303,8 +322,9 @@ export function useOnlineGame() {
   }, []);
 
   const reorder = useCallback((order: string[]) => {
+    if (!socketRef.current?.connected || rejoining) return;
     socketRef.current?.emit("hand:reorder", { order });
-  }, []);
+  }, [rejoining]);
 
   const leave = useCallback(() => {
     setPublicState(null);
@@ -323,7 +343,8 @@ export function useOnlineGame() {
       sock?.disconnect();
       const socket = io(socketUrl(), {
         path: "/socket.io",
-        transports: ["websocket", "polling"],
+        tryAllTransports: true,
+      transports: ["websocket", "polling"],
       });
       socketRef.current = socket;
       wireSocket(socket);

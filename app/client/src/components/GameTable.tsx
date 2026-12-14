@@ -1,3 +1,5 @@
+import { SHUFFLE_MS, PACKET_MS, ARRANGE_MS } from "@ceki/shared";
+import { GameGuide } from "./GameGuide";
 import { playCardSound } from "../lib/cardSound";
 import {
   useCallback,
@@ -37,7 +39,7 @@ import {
 import type { VisibleAction } from "../hooks/useOfflineGame";
 
 const DISCARD_ZONE = "discard-zone";
-const FLY_MS = 780;
+const FLY_MS = 380;
 
 type SeatSlot = "left" | "top" | "top-left" | "top-right" | "right";
 
@@ -218,6 +220,21 @@ export function GameTable({
   busy,
   setBeforeAction,
 }: Props) {
+  const [now, setNow] = useState(() => Date.now());
+  const ready = publicState.readyAt ?? 0;
+  const steps = publicState.players.length * 4;
+  const firstPacket = ready - ARRANGE_MS - steps * PACKET_MS;
+  const preparing = now < ready;
+  const dealtStep = Math.floor((now - firstPacket) / PACKET_MS);
+  const dealing = preparing && dealtStep < steps;
+  useEffect(() => {
+    if (!preparing) return;
+    const next = now < firstPacket ? firstPacket
+      : dealing ? firstPacket + (dealtStep + 1) * PACKET_MS
+      : ready - (Math.ceil((ready - now) / 1000) - 1) * 1000;
+    const timer = window.setTimeout(() => setNow(Date.now()), Math.max(1, next - Date.now()));
+    return () => clearTimeout(timer);
+  }, [now, ready, firstPacket, preparing, dealing, dealtStep]);
   const stockRef = useRef<HTMLDivElement>(null);
   const discardRef = useRef<HTMLDivElement>(null);
   const handRef = useRef<HTMLDivElement>(null);
@@ -259,7 +276,7 @@ export function GameTable({
     publicState.phase !== "waiting";
 
   const canChooseSource =
-    myTurn && publicState.phase === "turn_choose_source" && !busy;
+    myTurn && !preparing && publicState.phase === "turn_choose_source" && !busy;
   const canDiscard =
     myTurn && publicState.phase === "turn_must_discard" && !busy;
   const discardCount = Object.values(publicState.discardPiles).reduce((sum, pile) => sum + pile.length, 0);
@@ -279,6 +296,8 @@ export function GameTable({
   const playFly = useCallback((payload: Omit<FlyPayload, "id">) => {
     const id = `fly-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     return new Promise<void>((resolve) => {
+      flyWaiters.current.forEach(done => done());
+      flyWaiters.current.clear();
       flyWaiters.current.set(id, resolve);
       setFly({ ...payload, id });
     });
@@ -311,7 +330,7 @@ export function GameTable({
           spin: isSelf ? -6 : 12,
         });
       } else if (action.kind === "draw_discard") {
-        const top = action.discardPlayerId ? publicState.discardPiles[action.discardPlayerId]?.at(-1) : null;
+        const top = action.discardPlayerId ? publicState.discardPiles[action.discardPlayerId]?.at(-1) : latestDiscard;
         await playFly({
           from: rectOf(discardRef.current),
           to: isSelf
@@ -329,18 +348,18 @@ export function GameTable({
             : null;
         await playFly({
           from: isSelf
-            ? handTargetRect(handRef.current)
+            ? handRef.current?.querySelector(`[data-card-id="${CSS.escape(action.instanceId ?? "")}"] .card`)?.getBoundingClientRect() ?? handTargetRect(handRef.current)
             : seatTargetRect(seatEl),
           to: rectOf(discardRef.current),
           card,
-          faceDown: !card || !isSelf,
+          faceDown: !card,
           durationMs: FLY_MS,
           spin: -10,
         });
       }
     });
     return () => setBeforeAction(null);
-  }, [setBeforeAction, playFly, playerId, publicState.discardPiles]);
+  }, [setBeforeAction, playFly, playerId, publicState.discardPiles, latestDiscard]);
 
   useEffect(() => {
     if (setBeforeAction) {
@@ -375,14 +394,7 @@ export function GameTable({
     if (!isDrawStock && !isDrawDiscard && !isDiscarded) return;
     playCardSound(isDiscarded ? "discard" : "draw");
 
-    const actorPlayer =
-      publicState.players.find((p) => la.startsWith(p.name)) ??
-      prev.players.find(
-        (p) =>
-          p.handCount !==
-          publicState.players.find((x) => x.id === p.id)?.handCount
-      );
-
+    const actorPlayer = prev.players.find(p => p.seat === prev.currentSeat);
     if (!actorPlayer) return;
     const isSelf = actorPlayer.id === playerId;
     const seatEl = seatRefs.current.get(actorPlayer.id) ?? null;
@@ -403,7 +415,7 @@ export function GameTable({
           to: isSelf
             ? handTargetRect(handRef.current)
             : seatTargetRect(seatEl),
-          card: Object.values(prev.discardPiles).flat().find((c) => !Object.values(publicState.discardPiles).flat().some((next) => next.instanceId === c.instanceId)) ?? null,
+          card: Object.values(prev.discardPiles).flat().find(c => !discardCardsById.has(c.instanceId)) ?? null,
           faceDown: false,
           durationMs: FLY_MS,
         });
@@ -414,7 +426,7 @@ export function GameTable({
             : seatTargetRect(seatEl),
           to: rectOf(discardRef.current),
           card: publicState.discardPiles[actorPlayer.id]?.at(-1) ?? null,
-          faceDown: !isSelf,
+          faceDown: false,
           durationMs: FLY_MS,
         });
       }
@@ -442,7 +454,7 @@ export function GameTable({
   function handleDragEnd(e: DragEndEvent) {
     setDragId(null);
     const { active, over } = e;
-    if (!over || !privateView) return;
+    if (!over || !privateView || busy) return;
     const activeId = String(active.id);
 
     if (over.id === DISCARD_ZONE) {
@@ -486,10 +498,38 @@ export function GameTable({
 
   return (
     <div className="table-wrap">
+      {dealing && <div className="deal-overlay">
+        <div className="deal-ring">
+          <div className="shuffle-stack" style={{ animationDuration: SHUFFLE_MS + "ms" }}>
+            {[0,1,2,3,4].map(i => <CardView key={i} faceDown />)}
+          </div>
+          {publicState.players.map((player, i) => {
+            const n = publicState.players.length;
+            const angle = (i - mySeat) * Math.PI * 2 / n;
+            const x = -39 * Math.sin(angle);
+            const y = 39 * Math.cos(angle);
+            const count = Math.min(11, Math.max(0, Math.ceil((dealtStep - i) / n)) * 3);
+            const active = dealtStep >= 0 && dealtStep % n === i;
+            return <div key={player.id}>
+              <div className={`deal-seat ${active ? "receiving" : ""}`} style={{left: (50+x)+"%", top: (50+y)+"%"}}>
+                <div>{Array.from({length: count}, (_, j) => <CardView key={j} faceDown />)}</div>
+                <strong>{player.id === playerId ? "Anda" : player.name}</strong>
+                <small>{count} / 11</small>
+              </div>
+              {active && <div key={dealtStep} className="deal-packet" style={{transform: `translate(${x}%, ${y}%)`, animationDuration: PACKET_MS+"ms"}}>
+                {Array.from({length: count === 9 ? 2 : 3}, (_, j) => <CardView key={j} faceDown />)}
+              </div>}
+            </div>;
+          })}
+        </div>
+        <strong>{dealtStep < 0 ? "Mengocok kartu" : "Membagikan kartu"}</strong>
+      </div>}
       <FlyingCard fly={fly} onDone={onFlyDone} />
 
       <div className="status-bar">
-        <span className="status-phase hide-compact">
+        {!ended && !dealing && privateView && <GameGuide hand={privateView.hand} />}
+        {preparing && !dealing && <div className="arrange-countdown" role="status">Susun kartu · {Math.ceil((ready-now)/1000)} dtk</div>}
+        <span className="status-phase hide-compact" hidden={preparing}>
           {ended
             ? "Selesai"
             : publicState.phase === "turn_choose_source"
@@ -498,7 +538,6 @@ export function GameTable({
                 ? "Buang kartu"
                 : publicState.phase}
         </span>
-        <span className="status-action hide-compact">{publicState.lastAction}</span>
         <button type="button" className="secondary btn-compact" onClick={onLeave}>
           Keluar
         </button>
@@ -511,7 +550,7 @@ export function GameTable({
         onDragEnd={handleDragEnd}
       >
         <div className="table">
-          {!ended && (
+          {!ended && !preparing && (
             <TurnCornerIndicator
               deadlineAt={publicState.turnDeadlineAt}
               timeoutSec={publicState.turnTimeoutSec ?? 20}
@@ -531,7 +570,7 @@ export function GameTable({
             </div>
           )}
           {/* Arena: kiri 1 · atas 2 · kanan 1 · tengah piles · bawah = hand di luar */}
-          <div className="table-arena">
+          <div className="table-arena" data-opponents={opponentsClockwise.length}>
             {renderSeat("top-left")}
             {renderSeat("top")}
             {renderSeat("top-right")}
@@ -539,9 +578,9 @@ export function GameTable({
 
             <div className="slot slot-center">
               <div className="center-piles">
-                <div className={`pile ${canChooseSource ? "take-cue" : ""}`} ref={stockRef}>
+                <div className={`pile ${canChooseSource ? "take-cue" : ""}`}>
                   <label>Deck ({publicState.stockCount})</label>
-                  <div className="pile-stack">
+                  <div className="pile-stack" ref={stockRef}>
                     <CardView faceDown className="pile-card pile-shadow" />
                     <CardView faceDown className="pile-card" />
                   </div>
@@ -560,7 +599,7 @@ export function GameTable({
                 <DiscardDropZone active={canDiscard && !ended}>
                   <label>Buangan ({discardCount})</label>
                   <button type="button" className="pile-btn discard-inspect-button" onClick={() => setShowDiscards(true)}>
-                    Lihat per pemain
+                    Lihat
                   </button>
                   <div ref={discardRef} className={`pile-stack ${canChooseSource ? "take-cue" : ""}`}>
                     {latestDiscard ? (
@@ -611,7 +650,7 @@ export function GameTable({
           </div>
         )}
 
-        {privateView && !ended && (
+        {privateView && !ended && !dealing && (
           <Hand
             cards={privateView.hand}
             ids={handIds}
@@ -647,7 +686,7 @@ export function GameTable({
 
             {publicState.winningCard && (
               <div className="winning-card-banner">
-                <span>Kartu penentu (2 sama + 1 baru):</span>
+                <span>Kartu penentu</span>
                 <CardView
                   card={publicState.winningCard}
                   className="mini reveal winning-card-face"
@@ -748,7 +787,7 @@ function MeldGroupView({
     >
       <div className="meld-group-label">
         {meld.isWinningGroup ? (
-          <span className="meld-win-tag">Soca penentu</span>
+          <span className="meld-win-tag">Grup penentu</span>
         ) : (
           <span>
             Group {index + 1} · {meldLabel(meld)}

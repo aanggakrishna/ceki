@@ -20,6 +20,9 @@ import type {
 } from "./types.js";
 
 const HAND_SIZE = 11;
+export const SHUFFLE_MS = 1350;
+export const PACKET_MS = 480;
+export const ARRANGE_MS = 10_000;
 /** Idle (no activity) timeout per turn phase before auto-play. */
 export const TURN_TIMEOUT_MS = 20_000;
 export const TURN_TIMEOUT_SEC = TURN_TIMEOUT_MS / 1000;
@@ -168,8 +171,10 @@ export function startGame(state: FullGameState): ActionResult {
   s.winnerId = null;
   s.currentSeat = 0;
   s.phase = "turn_choose_source";
+  s.dealStartedAt = Date.now();
+  s.readyAt = s.dealStartedAt + SHUFFLE_MS + s.players.length * 4 * PACKET_MS + ARRANGE_MS;
   s.lastAction = "Game started";
-  s.turnDeadlineAt = Date.now() + TURN_TIMEOUT_MS;
+  s.turnDeadlineAt = s.readyAt + TURN_TIMEOUT_MS;
   return { ok: true, state: s };
 }
 
@@ -224,6 +229,7 @@ export function applyAction(
     const ids = new Set(actor.hand.map((c) => c.instanceId));
     if (
       action.order.length !== actor.hand.length ||
+      new Set(action.order).size !== action.order.length ||
       action.order.some((id) => !ids.has(id))
     ) {
       return { ok: false, error: "Invalid hand order", state: s };
@@ -232,6 +238,7 @@ export function applyAction(
     actor.hand = action.order.map((id) => map.get(id)!);
     // Idle timer: only reset when current player is rearranging (still "active")
     if (
+      Date.now() >= (s.readyAt ?? 0) &&
       actor.seat === s.currentSeat &&
       (s.phase === "turn_choose_source" || s.phase === "turn_must_discard")
     ) {
@@ -248,6 +255,10 @@ export function applyAction(
   if (!actor) return { ok: false, error: "Unknown player", state: s };
   if (actor.seat !== s.currentSeat) {
     return { ok: false, error: "Not your turn", state: s };
+  }
+
+  if (Date.now() < (s.readyAt ?? 0)) {
+    return { ok: false, error: "Susun kartu terlebih dahulu", state: s };
   }
 
   switch (action.type) {
@@ -500,6 +511,8 @@ export function toPublicState(state: FullGameState): PublicGameState {
     roomName: state.roomName,
     visibility: state.visibility ?? "private",
     phase: state.phase,
+    dealStartedAt: state.dealStartedAt,
+    readyAt: state.readyAt,
     players: state.players.map((p) => ({
       id: p.id,
       name: p.name,
