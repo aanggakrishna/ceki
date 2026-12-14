@@ -277,10 +277,11 @@ export function applyAction(
       }
       if (action.source === "discard") {
         const globalTopId = s.discardOrder.at(-1);
-        const ownerId = s.players[(actor.seat + s.players.length - 1) % s.players.length]!.id;
-        const pile = s.discardPiles[ownerId];
+        const previousSeat = (actor.seat + s.players.length - 1) % s.players.length;
+        const previousPlayer = s.players.find((player) => player.seat === previousSeat);
+        const pile = previousPlayer ? s.discardPiles[previousPlayer.id] : undefined;
         if (!pile?.length || pile.at(-1)?.instanceId !== globalTopId ||
-            (action.discardPlayerId && action.discardPlayerId !== ownerId)) {
+            (action.discardPlayerId && action.discardPlayerId !== previousPlayer?.id)) {
           return { ok: false, error: "Ambil buangan terakhir pemain sebelumnya.", state: s };
         }
         const card = pile.pop()!;

@@ -344,7 +344,8 @@ export function GameTable({
   const latestDiscardId = discardOrder.at(-1);
   const latestDiscard = latestDiscardId ? discardCardsById.get(latestDiscardId) : undefined;
 
-  const previous = publicState.players[(mySeat + publicState.players.length - 1) % publicState.players.length];
+  const previousSeat = (mySeat + publicState.players.length - 1) % publicState.players.length;
+  const previous = publicState.players.find((player) => player.seat === previousSeat);
   const canTake = canChooseSource && previous && latestDiscard &&
     publicState.discardPiles[previous.id]?.at(-1)?.instanceId === latestDiscard.instanceId;
   const waits = useMemo(() => getWaits(privateView?.hand ?? []), [privateView?.hand]);
@@ -803,7 +804,7 @@ export function GameTable({
                     const pile = publicState.discardPiles[player.id] ?? [];
                     return <section className="discard-player-row" key={player.id}>
                       <div className="discard-player-heading"><strong>{player.name}{player.id === playerId ? " (Kamu)" : ""}</strong><span>{pile.length} kartu</span></div>
-                      {pile.length ? <div className="discard-small-cards">{[...pile].reverse().map((card, index) => <button type="button" className="discard-small-card" key={card.instanceId} disabled={!canTake || card.instanceId !== latestDiscard?.instanceId} onClick={() => { void onDraw("discard", player.id); history.current?.close(); }}><CardView card={card} className="discard-small-card-art" />{index === 0 && <small>TERATAS</small>}</button>)}</div> : <p className="discard-empty-row">Belum ada buangan.</p>}
+                      {pile.length ? <div className="discard-small-cards">{[...pile].reverse().map((card, index) => <button type="button" className="discard-small-card" key={card.instanceId} disabled={!canTake || player.id !== previous?.id || card.instanceId !== latestDiscard?.instanceId} onClick={() => { void onDraw("discard", player.id); history.current?.close(); }}><CardView card={card} className="discard-small-card-art" />{index === 0 && <small>TERATAS</small>}</button>)}</div> : <p className="discard-empty-row">Belum ada buangan.</p>}
                     </section>;
                   })}
                 </div>
