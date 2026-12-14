@@ -110,7 +110,7 @@ describe("engine", () => {
     expect(state.players[0]!.hand.length).toBe(11);
     expect(state.players[1]!.hand.length).toBe(11);
     expect(state.stock.length).toBe(120 - 22);
-    state.readyAt = 0;
+    (state as unknown as { readyAt?: number }).readyAt = 0;
 
     const draw = applyAction(state, {
       type: "DRAW",
@@ -159,7 +159,7 @@ describe("engine", () => {
     });
     expect(state.phase).toBe("turn_choose_source");
     expect(state.currentSeat).toBe(0);
-    state.readyAt = 0;
+    (state as unknown as { readyAt?: number }).readyAt = 0;
     const handBefore = state.players[0]!.hand.length;
     const r = autoPlayIdleTurn(state);
     expect(r.ok).toBe(true);
@@ -194,7 +194,7 @@ describe("engine", () => {
     s.phase = "turn_choose_source";
     s.currentSeat = 0;
     s.drawnCard = null;
-    s.readyAt = 0;
+    (s as unknown as { readyAt?: number }).readyAt = 0;
     const r = applyAction(s, {
       type: "DRAW",
       source: "stock",
