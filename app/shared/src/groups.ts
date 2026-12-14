@@ -117,16 +117,24 @@ export function isCekiHand(hand: CardInstance[]): boolean {
   return getWaitingHand(hand) !== null;
 }
 
-/** A win completes the identical pair from a mecari/nyaga 11-card hand. */
+/**
+ * A 12-card win is four complete melds. The winning patterns are the
+ * completed forms of mecari (2 soca + 2 serigat) and nyaga (3 soca +
+ * 1 serigat). Checking the complete hand also handles every valid meld
+ * partition, even when a hand has more than one possible grouping.
+ */
 export function isWinningHand(hand: CardInstance[]): boolean {
   if (hand.length !== 12) return false;
-  for (let i = 0; i < hand.length; i++) {
-    const lastCard = hand[i]!;
-    const beforeDraw = hand.filter((_, idx) => idx !== i);
-    const waiting = getWaitingHand(beforeDraw);
-    if (waiting?.pairCardId === lastCard.cardId) return true;
-  }
-  return false;
+  return (
+    findMeldPartition(hand, (melds) => {
+      const socaCount = melds.filter((meld) => meld.kind === "soca").length;
+      const serigatCount = melds.filter((meld) => meld.kind === "serigat").length;
+      return (
+        (socaCount === 2 && serigatCount === 2) ||
+        (socaCount === 3 && serigatCount === 1)
+      );
+    }) !== null
+  );
 }
 
 /** How many cards of each frame/honor key (for bot heuristics). */
