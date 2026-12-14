@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useLayoutEffect, useRef } from "react";
 import { cardImagePath, type CardInstance } from "@ceki/shared";
 
 export interface FlyPayload {
@@ -18,47 +18,34 @@ interface Props {
 }
 
 export function FlyingCard({ fly, onDone }: Props) {
-  const [phase, setPhase] = useState<"from" | "to">("from");
-
-  useEffect(() => {
-    if (!fly) {
-      setPhase("from");
-      return;
-    }
-    setPhase("from");
-    // next frame → animate to destination
-    const raf = requestAnimationFrame(() => {
-      requestAnimationFrame(() => setPhase("to"));
-    });
-    const t = window.setTimeout(
-      () => onDone(fly.id),
-      fly.durationMs ?? 750
-    );
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (!fly || !ref.current) return;
+    const { from, to, spin = 9 } = fly;
+    const dx = to.left + to.width / 2 - from.left - from.width / 2;
+    const dy = to.top + to.height / 2 - from.top - from.height / 2;
+    const scale = to.width / Math.max(1, from.width);
+    const lift = Math.min(48, Math.hypot(dx, dy) * .18, Math.max(0, from.top));
+    const duration = matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : fly.durationMs ?? 380;
+    const motion = ref.current.animate([
+      { transform: "translate3d(0,0,0)" },
+      { transform: `translate3d(${dx*.48}px,${dy*.48-lift}px,0) rotate(${spin}deg) scale(${(1+scale)*.56})`, offset: .48 },
+      { transform: `translate3d(${dx}px,${dy}px,0) scale(${scale})` },
+    ], { duration, easing: "cubic-bezier(.24,.55,.26,1)", fill: "forwards" });
+    const fallback = window.setTimeout(() => onDone(fly.id), duration + 100);
+    motion.onfinish = () => onDone(fly.id);
     return () => {
-      cancelAnimationFrame(raf);
-      window.clearTimeout(t);
+      clearTimeout(fallback);
+      motion.cancel();
     };
   }, [fly, onDone]);
 
   if (!fly) return null;
-
-  const duration = fly.durationMs ?? 750;
-  const rect = phase === "from" ? fly.from : fly.to;
-  const scale = phase === "from" ? 1 : 0.92;
-  const rotate = phase === "from" ? 0 : (fly.spin ?? 8);
-
+  const rect = fly.from;
   return (
-    <div
+    <div ref={ref}
       className={`fly-card ${fly.faceDown || !fly.card ? "back" : ""}`}
-      style={{
-        left: rect.left,
-        top: rect.top,
-        width: rect.width,
-        height: rect.height,
-        transform: `scale(${scale}) rotate(${rotate}deg)`,
-        transition: `left ${duration}ms cubic-bezier(.22,.68,.35,1), top ${duration}ms cubic-bezier(.22,.68,.35,1), transform ${duration}ms cubic-bezier(.22,.68,.35,1), opacity ${duration}ms ease`,
-        opacity: phase === "to" && rect.width < 2 ? 0 : 1,
-      }}
+      style={{ left: rect.left, top: rect.top, width: rect.width, height: rect.height }}
     >
       {fly.card && !fly.faceDown ? (
         <img
@@ -85,8 +72,10 @@ export function rectOf(el: Element | null): DOMRect {
 
 export function handTargetRect(handEl: Element | null): DOMRect {
   const r = rectOf(handEl);
-  // Aim at center-bottom of hand area
-  return new DOMRect(r.left + r.width / 2 - 30, r.top + r.height / 2 - 50, 60, 130);
+  const card = handEl?.querySelector(".hand-card-wrap .card")?.getBoundingClientRect();
+  const w = card?.width ?? 50;
+  const h = card?.height ?? 108;
+  return new DOMRect(r.left + (r.width-w)/2, r.top + (r.height-h)/2, w, h);
 }
 
 export function seatTargetRect(seatEl: Element | null): DOMRect {

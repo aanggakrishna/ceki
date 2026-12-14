@@ -7,8 +7,9 @@ Game kartu Ceki Bali — **multiplayer realtime** + **offline vs bot**.
 - Deck **120 kartu** (30 jenis × 4) dari aset di root repo
 - Kombinasi **soca** (3 kartu identik) dan **serigat** (3 kartu satu frame)
 - 11 kartu per pemain, giliran searah jarum jam
-- Ambil dari **deck** (rahasia) atau **buangan** teratas
-- Menang setelah mecari (1 soca + 2 serigat + medua) atau nyaga (2 soca + 1 serigat + medua), lalu menarik kartu kembar pelengkap dan menekan **Menang**
+- Buka kocokan atau ambil buangan terakhir pemain sebelumnya. Hanya nyaga dapat melihat bukaan lawan selama ronde.
+- Mecari = 1 soca + 2 serigat + medua. Nyaga = 2 soca + 1 serigat + 2 kartu setepi. Pola lima (AABBC) memakai pasangan terdepan sebagai target, dapat dipilih lewat tombol di meja.
+- Bukaan kocokan diperiksa mulai dari pembuka lalu menurut urutan kursi. Pembuka yang melengkapi soca mendapat Ngandang (2 poin), kemenangan lainnya Ngambah (1 poin). Kocokan habis tanpa pemenang berarti Nyapih.
 - Drag-drop urutkan hand
 - Room online: create / join, owner start (≥2, maks 5)
 - Offline: 1 manusia + 1–4 bot

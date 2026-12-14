@@ -1,5 +1,5 @@
 import { getCardDef } from "./deck.js";
-import { countKeys, isWinningHand } from "./groups.js";
+import { countKeys, getWaitingHand } from "./groups.js";
 import { applyAction } from "./engine.js";
 import type { FullGameState, GameAction } from "./types.js";
 
@@ -29,32 +29,12 @@ export function botChooseAction(
   if (state.phase === "ended" || state.phase === "waiting") return null;
 
   if (state.phase === "turn_choose_source") {
-    const discardChoices = Object.entries(state.discardPiles).flatMap(([ownerId, pile]) => {
-      const top = pile.at(-1);
-      return top ? [{ ownerId, top }] : [];
-    });
-    for (const { ownerId, top } of discardChoices) {
-      const trialHand = [...player.hand, top];
-      if (isWinningHand(trialHand)) {
-        return { type: "DRAW", source: "discard", playerId, discardPlayerId: ownerId };
-      }
-      const def = getCardDef(top.cardId);
-      const key =
-        def.kind === "honor"
-          ? `honor:${def.id}`
-          : `frame:${def.frameIndex}`;
-      const counts = countKeys(player.hand);
-      const n = counts.get(key) ?? 0;
-      let take = n >= 1;
-      if (def.kind === "honor") {
-        const honors = player.hand.filter(
-          (c) => getCardDef(c.cardId).kind === "honor"
-        );
-        const honorIds = new Set(honors.map((c) => c.cardId));
-        if (honorIds.size >= 1 && !honorIds.has(def.id)) take = true;
-        if (n >= 1) take = true;
-      }
-      if (take && n < 3) {
+    const ownerId = state.players[(player.seat + state.players.length - 1) % state.players.length]!.id;
+    const top = state.discardPiles[ownerId]?.at(-1);
+    if (top && top.instanceId === state.discardOrder.at(-1) && !getWaitingHand(player.hand)) {
+      const edge = getCardDef(top.cardId).frameIndex;
+      const matches = player.hand.filter(c => getCardDef(c.cardId).frameIndex === edge);
+      if (matches.length === 2 || matches.some(c => c.cardId === top.cardId)) {
         return { type: "DRAW", source: "discard", playerId, discardPlayerId: ownerId };
       }
     }
@@ -62,23 +42,16 @@ export function botChooseAction(
   }
 
   if (state.phase === "turn_must_discard") {
-    // Declare a completed mecari/nyaga hand before discarding.
-    if (isWinningHand(player.hand)) {
-      return { type: "DECLARE_WIN", playerId };
-    }
     let bestId = player.hand[0]!.instanceId;
     let bestScore = -Infinity;
     for (const card of player.hand) {
       const remaining = player.hand
         .filter((c) => c.instanceId !== card.instanceId)
         .map((c) => c.cardId);
-      const score = scoreDiscardKeep(remaining);
+      const score = scoreDiscardKeep(remaining) + (getWaitingHand(player.hand.filter(c => c !== card)) ? 100 : 0);
       const def = getCardDef(card.cardId);
       const counts = countKeys(player.hand);
-      const key =
-        def.kind === "honor"
-          ? `honor:${def.id}`
-          : `frame:${def.frameIndex}`;
+      const key = `frame:${def.frameIndex ?? "honor"}`;
       const n = counts.get(key) ?? 0;
       const adjusted = score - (n === 1 ? -0.5 : 0) + (n >= 3 ? -2 : 0);
       if (adjusted > bestScore) {

@@ -82,6 +82,7 @@ function emitRoom(io: Server, room: Room): void {
   for (const [socketId, playerId] of room.sockets) {
     const privateView = toPrivateView(room.state, playerId);
     io.to(socketId).emit("game:sync", {
+      serverNow: Date.now(),
       public: publicState,
       private: privateView,
       playerId,
@@ -370,33 +371,15 @@ io.on("connection", (socket) => {
       ack?.({ ok: false, error: "Need at least 2 players" });
       return;
     }
-    if (room.startDeadlineAt != null) {
-      ack?.({ ok: true });
+    const result = startGame(room.state);
+    if (!result.ok) {
+      ack?.({ ok: false, error: result.error });
       return;
     }
-    room.startDeadlineAt = Date.now() + 10_000;
-    let lastShown = 11;
-    const tick = () => {
-      const remaining = Math.max(0, Math.ceil((room.startDeadlineAt! - Date.now()) / 1000));
-      if (remaining !== lastShown) {
-        lastShown = remaining;
-        io.to(room.code).emit("room:countdown", remaining > 0 ? remaining : null);
-      }
-      if (remaining > 0) return;
-      clearStartCountdown(room);
-      const result = startGame(room.state);
-      if (!result.ok) {
-        emitRoom(io, room);
-        return;
-      }
-      room.state = result.state;
-      afterGameMutation(io, room);
-      broadcastLobby(io);
-    };
-    tick();
-    room.startTimer = setInterval(tick, 150);
+    room.state = result.state;
     ack?.({ ok: true });
-    emitRoom(io, room);
+    afterGameMutation(io, room);
+    broadcastLobby(io);
   });
 
   socket.on(
@@ -496,6 +479,7 @@ io.on("connection", (socket) => {
       armTurnTimer(io, room);
       const privateView = toPrivateView(room.state, playerId);
       socket.emit("game:sync", {
+        serverNow: Date.now(),
         public: toPublicState(room.state),
         private: privateView,
         playerId,

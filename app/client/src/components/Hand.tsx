@@ -1,11 +1,11 @@
 import {
   SortableContext,
   arrayMove,
-  horizontalListSortingStrategy,
+  rectSortingStrategy,
   useSortable,
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import type { CardInstance } from "@ceki/shared";
+import { getCardDef, type CardInstance } from "@ceki/shared";
 import { CardView } from "./CardView";
 
 function SortableCard({
@@ -36,11 +36,12 @@ function SortableCard({
 
   return (
     <div
-      ref={setNodeRef}
+      ref={setNodeRef} data-card-id={card.instanceId}
       style={style}
       className={`hand-card-wrap ${selected ? "is-selected" : ""}`}
       {...attributes}
       {...listeners}
+      aria-label={getCardDef(card.cardId).names.local_bali.primary}
     >
       <CardView
         card={card}
@@ -75,12 +76,14 @@ export function Hand({
   onDiscardSelected,
   ids,
 }: Props) {
+  const selected = cards.find(card => card.instanceId === selectedId);
   return (
     <div className="hand-area" ref={handRef as React.RefObject<HTMLDivElement>}>
       <div className="hand-toolbar">
-        <h3>Anda ({cards.length})</h3>
+        <h3>{cards.length} kartu</h3>
+        {selected && <strong className="hand-name" aria-live="polite">{getCardDef(selected.cardId).names.local_bali.primary}</strong>}
         <p className="hint hand-hint hide-compact">
-          Urut kapan saja · tap pilih · seret ke buangan (giliran Anda)
+          Geser untuk menyusun · Pilih kartu untuk melihat namanya
         </p>
         {canDiscard && selectedId && (
           <button
@@ -92,7 +95,7 @@ export function Hand({
           </button>
         )}
       </div>
-      <SortableContext items={ids} strategy={horizontalListSortingStrategy}>
+      <SortableContext items={ids} strategy={rectSortingStrategy}>
         <div className="hand">
           {cards.map((card) => (
             <SortableCard

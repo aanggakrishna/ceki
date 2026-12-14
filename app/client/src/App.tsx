@@ -1,3 +1,4 @@
+import { CardCatalog } from "./components/GameGuide";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { enableCardAudio } from "./lib/cardSound";
 import type { RoomVisibility } from "@ceki/shared";
@@ -14,9 +15,9 @@ import {
 } from "./lib/roomLink";
 
 type Screen =
+  | "catalog"
   | "home"
   | "offline-setup"
-  | "offline-countdown"
   | "offline-play"
   | "online-lobby"
   | "online-play"
@@ -43,7 +44,6 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
   const [roomName, setRoomName] = useState("");
   const [shareHint, setShareHint] = useState<string | null>(null);
   const [joiningLink, setJoiningLink] = useState(false);
-  const [offlineCountdown, setOfflineCountdown] = useState<number | null>(null);
   /** Room code from ?room=… — auto-join with the saved display name */
   const [pendingLinkCode, setPendingLinkCode] = useState<string | null>(() =>
     getRoomCodeFromUrl()
@@ -109,21 +109,6 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
     setShareHint(ok ? "Link undangan disalin" : "Tidak bisa menyalin link");
     window.setTimeout(() => setShareHint(null), 2500);
   }, []);
-
-  useEffect(() => {
-    if (screen !== "offline-countdown" || offlineCountdown == null) return;
-    if (offlineCountdown <= 0) {
-      offline.start({ name, botCount });
-      setSelectedId(null);
-      setOfflineCountdown(null);
-      setScreen("offline-play");
-      return;
-    }
-    const timer = window.setTimeout(() => {
-      setOfflineCountdown((current) => current == null ? null : current - 1);
-    }, 1000);
-    return () => window.clearTimeout(timer);
-  }, [screen, offlineCountdown, offline, name, botCount]);
 
   const confirmJoinFromLink = useCallback(() => {
     const code = pendingLinkCode ?? getRoomCodeFromUrl();
@@ -238,7 +223,8 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
             leaveOnline();
             setScreen("home");
           }}
-          error={online.error}
+          busy={!online.connected || online.rejoining}
+          error={!online.connected || online.rejoining ? "Menghubungkan kembali ke meja…" : online.error}
         />
       </div>
     );
@@ -255,10 +241,10 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
     const code = ps.roomCode ?? "";
     const shareUrl = code ? buildRoomShareUrl(code) : "";
     return (
-      <div className="app-shell">
+      <div className="app-shell waiting-screen">
         <div className="hero online-lobby-hero">
           <span className="home-eyebrow">MEJA MULTIPLAYER</span>
-          <h1>Room Online</h1>
+          <h1>Ruang tunggu</h1>
           <p className={online.connected ? "" : "error-toast"}>
             {online.connected ? "Terhubung ke server" : "Menghubungkan…"}
           </p>
@@ -270,10 +256,10 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
               <span
                 className={`vis-badge ${ps.visibility === "public" ? "vis-public" : "vis-private"}`}
               >
-                {ps.visibility === "public" ? "Publik" : "Private"}
+                {ps.visibility === "public" ? "Publik" : "Privat"}
               </span>
             </div>
-            <div className="hint">Kode room</div>
+            <div className="hint">Kode meja</div>
             <div className="room-code">{code}</div>
           </div>
 
@@ -376,24 +362,10 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
     );
   }
 
-  if (screen === "offline-countdown") {
-    return (
-      <div className="app-shell invite-joining-screen">
-        <div className="invite-joining-card countdown-card">
-          <span className="home-eyebrow">MEJA OFFLINE · LAWAN BOT</span>
-          <div className="countdown-number">{offlineCountdown ?? 10}</div>
-          <h1>Permainan dimulai</h1>
-          <p>Siapkan diri. Kartu akan dibagikan sebentar lagi.</p>
-          <button type="button" className="secondary" onClick={() => { setOfflineCountdown(null); setScreen("offline-setup"); }}>Batal</button>
-        </div>
-      </div>
-    );
-  }
-
   // ── Offline setup ─────────────────────────────────────────
   if (screen === "offline-setup") {
     return (
-      <div className="app-shell">
+      <div className="app-shell bot-screen">
         <div className="hero">
           <h1>Lawan Bot</h1>
           <p>Main offline di browser — tanpa internet.</p>
@@ -424,8 +396,8 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
             <button
               type="button"
               onClick={() => {
-                setOfflineCountdown(10);
-                setScreen("offline-countdown");
+                offline.start({ name, botCount });
+                setScreen("offline-play");
               }}
             >
               Mulai
@@ -450,7 +422,7 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
         <div className="hero online-entry-hero">
           <span className="home-eyebrow">MEJA MULTIPLAYER</span>
           <h1>Main Online</h1>
-          <p>Buat room untuk teman, atau bergabung ke meja publik yang sedang menunggu pemain.</p>
+          <p>Buka meja sendiri atau masuk ke meja teman.</p>
           <span className={`server-status ${online.connected ? "is-online" : ""}`}><i />{online.connected ? "Server terhubung" : "Menghubungkan ke server…"}</span>
           {shareHint && (
             <p className="error-toast">{shareHint}</p>
@@ -458,13 +430,13 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
         </div>
 
         <nav className="lobby-choices" aria-label="Pilihan meja">
-          {([["create", "Buat meja"], ["join", "Masuk via kode"], ["public", "Meja publik"]] as const).map(([mode, label]) => (
+          {([["create", "Buat meja"], ["join", "Pakai kode"], ["public", "Meja publik"]] as const).map(([mode, label]) => (
             <button type="button" key={mode} aria-pressed={lobbyMode === mode} onClick={() => setLobbyMode(mode)}>{label}</button>
           ))}
         </nav>
         <div hidden={lobbyMode !== "public"} className="panel stack online-public-rooms">
           <div className="room-title-row">
-            <h2 style={{ margin: 0 }}>Room publik</h2>
+            <h2 style={{ margin: 0 }}>Meja publik</h2>
             <button
               type="button"
               className="secondary"
@@ -476,7 +448,7 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
             </button>
           </div>
           {online.publicRooms.length === 0 ? (
-            <p className="hint">Belum ada room publik terbuka. Buat satu di bawah!</p>
+            <p className="hint">Belum ada meja terbuka. Pilih Buat meja untuk mengundang teman.</p>
           ) : (
             <ul className="public-room-list">
               {online.publicRooms.map((r) => (
@@ -484,7 +456,7 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
                   <div className="public-room-info">
                     <strong>{r.roomName}</strong>
                     <span className="hint">
-                      Owner: {r.ownerName} · {r.playerCount}/{r.maxPlayers} pemain ·{" "}
+                      Tuan rumah · {r.ownerName} · {r.playerCount}/{r.maxPlayers} pemain ·{" "}
                       <code>{r.code}</code>
                     </span>
                   </div>
@@ -497,7 +469,7 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
                       });
                     }}
                   >
-                    Join
+                    Gabung
                   </button>
                 </li>
               ))}
@@ -517,11 +489,11 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
               />
             </div>
             <div className="field">
-              <label>Nama room (opsional)</label>
+              <label>Nama meja (opsional)</label>
               <input
                 value={roomName}
                 onChange={(e) => setRoomName(e.target.value)}
-                placeholder={`${name}'s room`}
+                placeholder={`Meja ${name}`}
                 maxLength={32}
               />
             </div>
@@ -540,7 +512,7 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
                   className={visibility === "private" ? "" : "secondary"}
                   onClick={() => setVisibility("private")}
                 >
-                  Private
+                  Privat
                 </button>
               </div>
               <p className="hint" style={{ marginTop: 6 }}>
@@ -571,7 +543,7 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
           </div>
           <div hidden={lobbyMode !== "join"} className="panel stack online-setup-card">
             <h2>Masuk dengan kode</h2>
-            <p className="hint">Untuk room private, atau join cepat dengan kode.</p>
+            <p className="hint">Masukkan empat karakter dari undangan teman.</p>
             <div className="field">
               <label>Nama Anda</label>
               <input
@@ -581,7 +553,7 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
               />
             </div>
             <div className="field">
-              <label>Kode room</label>
+              <label>Kode meja</label>
               <input
                 value={joinCode}
                 onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
@@ -601,7 +573,7 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
                 });
               }}
             >
-              Join
+              Gabung
             </button>
           </div>
         </div>
@@ -626,6 +598,8 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
     );
   }
 
+  if (screen === "catalog") return <CardCatalog onClose={() => setScreen("home")} />;
+
   // ── Home ──────────────────────────────────────────────────
   return (
     <div className="app-shell home-screen">
@@ -633,7 +607,7 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
         <div className="home-hero-copy">
           <span className="home-eyebrow">PERMAINAN KARTU BALI</span>
           <h1>Ceki</h1>
-          <p>Pilih meja untuk bermain bersama teman atau berlatih melawan bot.</p>
+          <p>120 kartu · 2–5 pemain</p>
         </div>
         <div className="home-card-fan" aria-hidden="true">
           <CardView card={{ instanceId: "home-card-1", cardId: "ban_5" }} />
@@ -642,8 +616,9 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
         </div>
       </div>
       <div className="tutorial-entry-row">
+        <button type="button" className="secondary" onClick={() => setScreen("catalog")}>Daftar kartu</button>
         <button type="button" className="secondary tutorial-entry" onClick={onOpenTutorial}>
-          <span aria-hidden="true">✦</span> Lihat tutorial permainan
+          <span aria-hidden="true">✦</span> Cara main
         </button>
       </div>
       <div className="panel stack home-name-panel">
@@ -656,29 +631,14 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
           />
         </div>
       </div>
-      <div className="home-grid">
-        <div className="panel stack home-mode-card offline-mode-card">
-          <span className="mode-icon" aria-hidden="true">♟</span>
-
-          <h2>Lawan Bot</h2>
-          <p className="hint">Mulai cepat tanpa koneksi. Pilih jumlah bot dan asah strategi kapan saja.</p>
-          <button type="button" className="home-mode-button" onClick={() => setScreen("offline-setup")}>
-            Main offline <span aria-hidden="true">→</span>
-          </button>
-        </div>
-        <div className="panel stack home-mode-card online-mode-card">
-          <span className="mode-icon" aria-hidden="true">♣</span>
-
-          <h2>Main Online</h2>
-          <p className="hint">Buat room atau masuk dengan kode. Bagikan tautan agar teman langsung bergabung.</p>
-          <button type="button" className="home-mode-button" onClick={() => setScreen("online-lobby")}>
-            Buka meja online <span aria-hidden="true">→</span>
-          </button>
-        </div>
+      <div className="mode-list">
+        <button onClick={() => setScreen("online-lobby")}>
+          <span>Main online<small>Undang teman atau cari meja publik</small></span><span aria-hidden="true">↗</span>
+        </button>
+        <button onClick={() => setScreen("offline-setup")}>
+          <span>Lawan bot<small>Berlatih sendiri dengan 1–4 lawan</small></span><span aria-hidden="true">→</span>
+        </button>
       </div>
-      <p className="hint home-footnote">
-        2–5 pemain · 120 kartu · Ceki Bali
-      </p>
     </div>
   );
 }
@@ -694,37 +654,37 @@ const TUTORIAL_SLIDES = [
   {
     eyebrow: "KENALI KOMBINASI",
     title: "Bangun soca dan serigat",
-    body: "Soca adalah tiga kartu dengan gambar yang sama persis. Serigat adalah tiga kartu berbeda yang berada pada frame yang sama. Keduanya jadi fondasi tangan Ceki.",
+    body: "Soca adalah tiga kartu dengan gambar yang sama persis. Serigat dua terdiri dari sepasang kartu dan satu motif lain dengan tepi sama. Serigat telu memakai tiga motif berbeda setepi.",
     visual: "melds",
-    note: "Kartu honor hanya bisa membentuk soca.",
+    note: "Likas, Lojor, dan Cina juga satu kelompok khusus.",
   },
   {
     eyebrow: "SUSUN 11 KARTU",
     title: "Bentuk mecari atau nyaga",
-    body: "Saat punya 11 kartu, susun tiga kelompok dan satu pasang kartu kembar. Mecari terdiri dari 1 soca + 2 serigat; nyaga terdiri dari 2 soca + 1 serigat.",
+    body: "Mecari perlu 1 soca, 2 serigat dan sepasang kartu kembar. Nyaga perlu 2 soca, 1 serigat dan dua kartu setepi.",
     visual: "waiting",
     note: "Indikator mecari atau nyaga akan muncul saat tanganmu sudah siap.",
   },
   {
     eyebrow: "GILIRANMU",
     title: "Ambil satu, buang satu",
-    body: "Pilih kartu dari deck atau ambil kartu teratas dari buangan pemain mana pun. Setelah itu, buang satu kartu untuk meneruskan giliran. Perhatikan countdown di meja.",
+    body: "Pilih kartu dari deck atau ambil buangan terakhir pemain sebelumnya. Setelah itu, buang satu kartu untuk meneruskan giliran. Perhatikan countdown di meja.",
     visual: "turn",
     note: "Kamu hanya dapat mengambil buangan teratas saat giliran memilih sumber.",
   },
   {
-    eyebrow: "MEJA YANG BISA DIATUR",
-    title: "Geser kartu buangan",
-    body: "Buangan tersusun di sisi kanan setiap pemain. Kamu dan pemain lain dapat menggeser kartu satu per satu di area meja; posisi kartu terlihat sama bagi semua pemain.",
+    eyebrow: "POLA LIMA",
+    title: "Pilih pasangan tunggu",
+    body: "Jika lima kartu setepi terdiri dari dua pasang kembar dan satu penyelah, pilih pasangan yang kamu tunggu. Tiga kartu sisanya menjadi serigat dua.",
     visual: "discard",
-    note: "Kartu buangan tidak bisa digeser keluar dari area permainan.",
+    note: "Ketuk nama pasangan untuk memindahkannya ke depan.",
   },
   {
     eyebrow: "SAATNYA MENANG",
-    title: "Lengkapi pasanganmu",
-    body: "Ambil kartu yang sama persis dengan pasangan di tanganmu. Kartu itu melengkapi soca dan membuat tangan menang berisi 12 kartu.",
+    title: "Tunggu bukaan kocokan",
+    body: "Bukaan sendiri atau lawan bisa membuatmu menang. Hanya pemain nyaga yang dapat melihat bukaan lawan selama ronde.",
     visual: "win",
-    note: "Kartu yang melengkapi pasanganmu langsung mengakhiri permainan. Selamat bermain!",
+    note: "Ngandang bernilai 2 poin jika kamu membuka sendiri pelengkap soca. Ngambah bernilai 1 poin.",
   },
 ];
 
@@ -750,10 +710,9 @@ function TutorialVisual({ kind }: { kind: string }) {
     </div>
   );
   if (kind === "discard") return (
-    <div className="tutorial-visual tutorial-discard-demo" aria-hidden="true">
-      <span className="tutorial-seat">PEMAIN</span><span className="tutorial-drag-arrow">↘</span>
-      <span className="tutorial-card-back"><CardView card={{ instanceId: "guide-discard-one", cardId: "ban_3" }} className="tutorial-real-card" /></span><span className="tutorial-card-back card-back-two"><CardView card={{ instanceId: "guide-discard-two", cardId: "white_flower" }} className="tutorial-real-card" /></span>
-      <span className="tutorial-bounded">AREA MEJA</span>
+    <div className="tutorial-visual tutorial-lima">
+      {["ban_5", "ban_5", "tong_5", "sok_5", "sok_5"].map((cardId, i) =>
+        <CardView key={i} card={{ instanceId: "lima-" + i, cardId }} />)}
     </div>
   );
   if (kind === "win") return (

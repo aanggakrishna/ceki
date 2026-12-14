@@ -1,5 +1,6 @@
 import { buildFullDeck, createRng, shuffle } from "./deck.js";
 import {
+  completeWait,
   findAllMeldPartition,
   getWaitingHand,
   getWaitingType,
@@ -20,6 +21,9 @@ import type {
 } from "./types.js";
 
 const HAND_SIZE = 11;
+export const SHUFFLE_MS = 1350;
+export const PACKET_MS = 480;
+export const ARRANGE_MS = 10_000;
 /** Idle (no activity) timeout per turn phase before auto-play. */
 export const TURN_TIMEOUT_MS = 20_000;
 export const TURN_TIMEOUT_SEC = TURN_TIMEOUT_MS / 1000;
@@ -168,8 +172,10 @@ export function startGame(state: FullGameState): ActionResult {
   s.winnerId = null;
   s.currentSeat = 0;
   s.phase = "turn_choose_source";
+  s.dealStartedAt = Date.now();
+  s.readyAt = s.dealStartedAt + SHUFFLE_MS + s.players.length * 4 * PACKET_MS + ARRANGE_MS;
   s.lastAction = "Game started";
-  s.turnDeadlineAt = Date.now() + TURN_TIMEOUT_MS;
+  s.turnDeadlineAt = s.readyAt + TURN_TIMEOUT_MS;
   return { ok: true, state: s };
 }
 
@@ -224,6 +230,7 @@ export function applyAction(
     const ids = new Set(actor.hand.map((c) => c.instanceId));
     if (
       action.order.length !== actor.hand.length ||
+      new Set(action.order).size !== action.order.length ||
       action.order.some((id) => !ids.has(id))
     ) {
       return { ok: false, error: "Invalid hand order", state: s };
@@ -232,6 +239,7 @@ export function applyAction(
     actor.hand = action.order.map((id) => map.get(id)!);
     // Idle timer: only reset when current player is rearranging (still "active")
     if (
+      Date.now() >= (s.readyAt ?? 0) &&
       actor.seat === s.currentSeat &&
       (s.phase === "turn_choose_source" || s.phase === "turn_must_discard")
     ) {
@@ -250,6 +258,10 @@ export function applyAction(
     return { ok: false, error: "Not your turn", state: s };
   }
 
+  if (Date.now() < (s.readyAt ?? 0)) {
+    return { ok: false, error: "Susun kartu terlebih dahulu", state: s };
+  }
+
   switch (action.type) {
     case "DRAW": {
       if (s.phase !== "turn_choose_source") {
@@ -257,10 +269,11 @@ export function applyAction(
       }
       if (action.source === "discard") {
         const globalTopId = s.discardOrder.at(-1);
-        const ownerId = action.discardPlayerId ?? Object.entries(s.discardPiles).find(([, pile]) => pile.at(-1)?.instanceId === globalTopId)?.[0];
-        const pile = ownerId ? s.discardPiles[ownerId] : undefined;
-        if (!pile?.length) {
-          return { ok: false, error: "Discard pile empty", state: s };
+        const ownerId = s.players[(actor.seat + s.players.length - 1) % s.players.length]!.id;
+        const pile = s.discardPiles[ownerId];
+        if (!pile?.length || pile.at(-1)?.instanceId !== globalTopId ||
+            (action.discardPlayerId && action.discardPlayerId !== ownerId)) {
+          return { ok: false, error: "Ambil buangan terakhir pemain sebelumnya.", state: s };
         }
         const card = pile.pop()!;
         s.discardOrder = s.discardOrder.filter((id) => id !== card.instanceId);
@@ -269,64 +282,40 @@ export function applyAction(
         actor.hand.push(card);
         s.lastAction = `${actor.name} took discard`;
       } else {
-        if (s.stock.length === 0) {
-          const latestId = s.discardOrder.at(-1);
-          const allDiscarded = Object.values(s.discardPiles).flat();
-          const latestCard = allDiscarded.find((card) => card.instanceId === latestId);
-          const recyclable = allDiscarded.filter((card) => card.instanceId !== latestId);
-          if (recyclable.length === 0) {
-            return { ok: false, error: "No cards left", state: s };
+        const card = s.stock.pop();
+        if (card) {
+          // Resolve the actual draw against each 11-card hand, starting
+          // with the drawer and following seat order (ilehan).
+          for (let i = 0; i < s.players.length; i++) {
+            const player = s.players[(actor.seat + i) % s.players.length]!;
+            const win = completeWait(player.hand, card);
+            if (!win) continue;
+            player.hand.push(card);
+            s.winningCard = card;
+            s.phase = "ended";
+            s.winnerId = player.id;
+            s.result = i === 0 && win.last.kind === "soca" ? "Ngandang" : "Ngambah";
+            s.turnDeadlineAt = null;
+            s.lastAction = player.name + " · " + s.result;
+            return { ok: true, state: s };
           }
-          const rng = createRng(s.rngSeed + s.stock.length + recyclable.length);
-          s.stock = shuffle(recyclable, rng);
-          for (const [ownerId, pile] of Object.entries(s.discardPiles)) {
-            s.discardPiles[ownerId] = pile.filter((card) => card.instanceId === latestCard?.instanceId);
-          }
-          s.discardOrder = latestCard ? [latestCard.instanceId] : [];
+          actor.hand.push(card);
+          s.drawnCard = card;
+          s.drawSource = "stock";
+          s.lastAction = actor.name + " drew from stock";
         }
-        const card = s.stock.pop()!;
-        s.drawnCard = card;
-        s.drawSource = "stock";
-
-        // Nyaga players secretly observe opponents' stock draws and can cut in
-        // when the card completes their matching pair. Resolve clockwise from
-        // the drawer so simultaneous waits have deterministic turn priority.
-        const cutInWinner = s.players
-          .filter((player) => player.id !== actor.id)
-          .sort((a, b) => {
-            const clockwise = (seat: number) => (seat - actor.seat + s.players.length) % s.players.length;
-            return clockwise(a.seat) - clockwise(b.seat);
-          })
-          .find((player) => {
-            const waiting = getWaitingHand(player.hand);
-            return waiting?.type === "nyaga" && waiting.pairCardId === card.cardId;
-          });
-
-        if (cutInWinner) {
-          cutInWinner.hand.push(card);
-          s.winningCard = { ...card };
+        if (!s.stock.length) {
           s.phase = "ended";
-          s.winnerId = cutInWinner.id;
-          s.drawnCard = null;
+          s.result = "Nyapih";
+          s.lastAction = "Seri · Kocokan habis";
           s.turnDeadlineAt = null;
-          s.lastAction = `${cutInWinner.name} wins by nyaga cut-in!`;
+          s.drawnCard = null;
+          s.drawSource = null;
           return { ok: true, state: s };
         }
-
-        actor.hand.push(card);
-        s.lastAction = `${actor.name} drew from stock`;
-      }
-      if (isWinningHand(actor.hand)) {
-        s.winningCard = s.drawnCard ? { ...s.drawnCard } : null;
-        s.phase = "ended";
-        s.winnerId = actor.id;
-        s.drawnCard = null;
-        s.turnDeadlineAt = null;
-        s.lastAction = `${actor.name} wins!`;
-        return { ok: true, state: s };
       }
       s.phase = "turn_must_discard";
-      // New 20s window to discard or declare the completed hand.
+      // A non-winning draw starts the discard timer.
       s.turnDeadlineAt = Date.now() + TURN_TIMEOUT_MS;
       return { ok: true, state: s };
     }
@@ -334,13 +323,6 @@ export function applyAction(
     case "DISCARD": {
       if (s.phase !== "turn_must_discard") {
         return { ok: false, error: "Must draw first", state: s };
-      }
-      if (isWinningHand(actor.hand)) {
-        return {
-          ok: false,
-          error: "Declare the winning hand before discarding",
-          state: s,
-        };
       }
       const idx = actor.hand.findIndex(
         (c) => c.instanceId === action.instanceId
@@ -358,27 +340,8 @@ export function applyAction(
       return { ok: true, state: s };
     }
 
-    case "DECLARE_WIN": {
-      if (s.phase !== "turn_must_discard") {
-        return {
-          ok: false,
-          error: "Win only after drawing (12 cards)",
-          state: s,
-        };
-      }
-      if (!isWinningHand(actor.hand)) {
-        return { ok: false, error: "Hand is not a winning hand", state: s };
-      }
-      // Completing card = the one just drawn (2 matching + 1 new)
-      s.winningCard = s.drawnCard ? { ...s.drawnCard } : null;
-      s.phase = "ended";
-      s.winnerId = actor.id;
-      s.drawnCard = null;
-      s.drawSource = null;
-      s.turnDeadlineAt = null;
-      s.lastAction = `${actor.name} wins!`;
-      return { ok: true, state: s };
-    }
+    case "DECLARE_WIN":
+      return { ok: false, error: "Kemenangan ditentukan saat kocokan dibuka.", state: s };
 
     default:
       return { ok: false, error: "Unknown action", state: s };
@@ -389,7 +352,8 @@ function meldsForHand(
   hand: CardInstance[],
   winningCardId: string | null
 ): RevealedMeld[] | null {
-  const part = findAllMeldPartition(hand);
+  const card = hand.find(c => c.instanceId === winningCardId);
+  const part = card ? completeWait(hand.filter(c => c !== card), card)?.melds : findAllMeldPartition(hand);
   if (!part) return null;
   return part.map((m) => ({
     kind: m.kind,
@@ -436,17 +400,6 @@ export function autoPlayIdleTurn(state: FullGameState): ActionResult {
 
   // After draw (or already must_discard): throw the card just obtained if possible
   const current = s.players[s.currentSeat]!;
-  if (isWinningHand(current.hand)) {
-    const win = applyAction(s, {
-      type: "DECLARE_WIN",
-      playerId: current.id,
-    });
-    if (!win.ok) return win;
-    const next = cloneState(win.state);
-    next.lastAction = `${actor.name} auto-win (timeout)`;
-    return { ok: true, state: next };
-  }
-
   const drawnId = s.drawnCard?.instanceId;
   let discardId =
     drawnId && current.hand.some((c) => c.instanceId === drawnId)
@@ -500,6 +453,8 @@ export function toPublicState(state: FullGameState): PublicGameState {
     roomName: state.roomName,
     visibility: state.visibility ?? "private",
     phase: state.phase,
+    dealStartedAt: state.dealStartedAt,
+    readyAt: state.readyAt,
     players: state.players.map((p) => ({
       id: p.id,
       name: p.name,
@@ -514,6 +469,7 @@ export function toPublicState(state: FullGameState): PublicGameState {
     discardPiles: Object.fromEntries(Object.entries(discardPiles).map(([id, cards]) => [id, (cards ?? []).map((c) => ({ ...c }))])),
     discardOrder: [...(state.discardOrder ?? Object.values(discardPiles).flatMap((cards) => (cards ?? []).map((card) => card.instanceId)))],
     winnerId: state.winnerId,
+    result: state.result,
     lastAction: state.lastAction,
     drawnCardVisible: state.phase === "turn_must_discard",
     maxPlayers: state.maxPlayers,
@@ -549,10 +505,7 @@ export function toPrivateView(
             playerName: state.players[state.currentSeat]?.name ?? "Pemain",
           }
         : null,
-    canDeclareWin:
-      state.phase === "turn_must_discard" &&
-      state.currentSeat === p.seat &&
-      isWinningHand(p.hand),
+    canDeclareWin: false,
     waitingType: getWaitingType(p.hand),
   };
 }
