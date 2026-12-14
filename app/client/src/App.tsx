@@ -428,7 +428,10 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
   // ── Online lobby entry ────────────────────────────────────
   if (screen === "online-lobby" && !online.inRoom) {
     return (
-      <div className="app-shell online-entry-screen">
+      <div className="app-shell online-entry-screen ad-page-layout">
+        <AdSpace placement="rail" side="left" />
+        <main className="ad-page-main">
+        <AdSpace placement="top" />
         <div className="hero online-entry-hero">
           <span className="home-eyebrow">MEJA MULTIPLAYER</span>
           <h1>Main Online</h1>
@@ -604,6 +607,8 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
             Kembali
           </button>
         </div>
+        </main>
+        <AdSpace placement="rail" side="right" />
       </div>
     );
   }
@@ -644,6 +649,7 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
           />
         </div>
       </div>
+      <a className="rules-link" href="/cara-main.html">Panduan Ceki Bali dan aturan menang</a>
       <div className="mode-list">
         <button onClick={() => setScreen("online-lobby")}>
           <span>Main online<small>Undang teman atau cari meja publik</small></span><span aria-hidden="true">↗</span>

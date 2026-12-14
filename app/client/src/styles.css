@@ -1928,3 +1928,13 @@ button:focus-visible, input:focus-visible, select:focus-visible, .hand-card-wrap
   .ad-space-top { display:none; }
   .ad-space-note { font-size:.56rem; writing-mode:vertical-rl; }
 }
+
+.home-screen .rules-link {
+  order: 5;
+  align-self: center;
+  color: var(--muted);
+  font-size: .9rem;
+  padding: 8px;
+  text-underline-offset: 4px;
+}
+.home-screen .rules-link:is(:hover, :focus-visible) { color: var(--gold); }
