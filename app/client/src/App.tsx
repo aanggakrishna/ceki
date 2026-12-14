@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { enableCardAudio } from "./lib/cardSound";
 import type { RoomVisibility } from "@ceki/shared";
 import { GameTable } from "./components/GameTable";
+import { AdSpace } from "./components/AdSpace";
 import { CardView } from "./components/CardView";
 import { useOfflineGame } from "./hooks/useOfflineGame";
 import { useOnlineGame } from "./hooks/useOnlineGame";
@@ -164,6 +165,7 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
   if (screen === "offline-play" && offline.publicState && offline.privateView) {
     return (
       <div className="app-shell play-shell">
+        <AdSpace placement="rail" side="left" />
         {offline.restoredFromSave && (
           <p className="hint restore-toast" role="status">
             Game dilanjutkan setelah refresh
@@ -192,6 +194,7 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
           busy={offline.busy}
           setBeforeAction={offline.setBeforeAction}
         />
+        <AdSpace placement="rail" side="right" />
       </div>
     );
   }
@@ -205,6 +208,7 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
   ) {
     return (
       <div className="app-shell play-shell">
+        <AdSpace placement="rail" side="left" />
         <GameTable
           publicState={online.publicState}
           privateView={online.privateView}
@@ -226,6 +230,7 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
           busy={!online.connected || online.rejoining}
           error={!online.connected || online.rejoining ? "Menghubungkan kembali ke meja…" : online.error}
         />
+        <AdSpace placement="rail" side="right" />
       </div>
     );
   }
@@ -241,7 +246,10 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
     const code = ps.roomCode ?? "";
     const shareUrl = code ? buildRoomShareUrl(code) : "";
     return (
-      <div className="app-shell waiting-screen">
+      <div className="app-shell waiting-screen ad-page-layout">
+        <AdSpace placement="rail" />
+        <main className="ad-page-main">
+        <AdSpace placement="top" />
         <div className="hero online-lobby-hero">
           <span className="home-eyebrow">MEJA MULTIPLAYER</span>
           <h1>Ruang tunggu</h1>
@@ -341,6 +349,8 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
             Owner bisa start mulai 2 pemain. Maksimal 5.
           </p>
         </div>
+        </main>
+        <AdSpace placement="rail" />
       </div>
     );
   }
@@ -602,7 +612,10 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
 
   // ── Home ──────────────────────────────────────────────────
   return (
-    <div className="app-shell home-screen">
+    <div className="app-shell home-screen ad-page-layout">
+      <AdSpace placement="rail" />
+      <main className="ad-page-main">
+      <AdSpace placement="top" />
       <div className="hero home-hero">
         <div className="home-hero-copy">
           <span className="home-eyebrow">PERMAINAN KARTU BALI</span>
@@ -639,6 +652,8 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
           <span>Lawan bot<small>Berlatih sendiri dengan 1–4 lawan</small></span><span aria-hidden="true">→</span>
         </button>
       </div>
+      </main>
+      <AdSpace placement="rail" />
     </div>
   );
 }

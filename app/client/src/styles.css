@@ -1885,3 +1885,46 @@ button:focus-visible, input:focus-visible, select:focus-visible, .hand-card-wrap
   .win-reason-banner { padding:10px 11px; }
   .win-reason-banner span { font-size:.84rem; }
 }
+
+/* Ad inventory lives on non-game screens so it never crowds card controls. */
+.app-shell.ad-page-layout {
+  width:min(100%, 1440px);
+  max-width:none;
+  display:grid;
+  grid-template-columns:minmax(0,1fr) minmax(0,640px) minmax(0,1fr);
+  align-items:center;
+  gap:clamp(10px,2vw,28px);
+}
+.ad-page-main { grid-column:2; grid-row:1; display:flex; flex-direction:column; gap:12px; width:100%; min-width:0; }
+.ad-space { box-sizing:border-box; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:6px; border:1px dashed rgba(237,202,131,.38); border-radius:12px; background:rgba(7,24,20,.34); color:rgba(225,230,211,.62); text-align:center; }
+.ad-space-label { color:rgba(237,202,131,.72); font-size:.62rem; font-weight:800; letter-spacing:.16em; }
+.ad-space-note { font-size:.68rem; }
+.ad-space-rail:first-child { grid-column:1; grid-row:1; justify-self:center; width:min(100%,160px); height:min(600px,65vh); min-height:260px; }
+.ad-space-rail:last-child { grid-column:3; grid-row:1; justify-self:center; width:min(100%,160px); height:min(600px,65vh); min-height:260px; }
+.ad-space-top { display:none; width:100%; min-height:72px; max-height:100px; }
+.app-shell.ad-page-layout .online-room-panel { width:100%; }
+.play-shell > .ad-space-rail { display:none; position:fixed; z-index:4; top:50%; --play-ad-width:min(140px,calc((100vw - 1200px)/2 - 12px)); width:var(--play-ad-width); height:min(420px,60vh); min-height:200px; transform:translateY(-50%); }
+.play-shell > .ad-space-left { left:calc(50% - 600px - 12px - var(--play-ad-width)); }
+.play-shell > .ad-space-right { right:calc(50% - 600px - 12px - var(--play-ad-width)); }
+@media (min-width:1424px) and (min-height:620px) {
+  .play-shell > .ad-space-rail { display:flex; }
+}
+@media (min-width:651px) and (max-width:1099px) {
+  .app-shell.ad-page-layout { grid-template-columns:minmax(0,1fr); }
+  .ad-page-main { grid-column:1; grid-row:1; justify-self:center; max-width:640px; }
+  .ad-space-rail { display:none; }
+  .ad-space-top { display:flex; }
+}
+@media (max-width:650px) {
+  .app-shell.ad-page-layout { width:100%; grid-template-columns:minmax(0,1fr); gap:10px; padding-inline:clamp(12px,4vw,22px); }
+  .ad-page-main { grid-column:1; grid-row:1; }
+  .ad-space-rail { display:none; }
+  .ad-space-top { display:flex; min-height:58px; max-height:74px; }
+}
+@media (orientation:landscape) and (min-width:650px) and (max-height:600px) {
+  .app-shell.ad-page-layout { grid-template-columns:78px minmax(0,1fr) 78px; gap:clamp(8px,2vw,20px); }
+  .ad-page-main { grid-column:2; grid-row:1; max-width:640px; justify-self:center; }
+  .ad-space-rail:first-child,.ad-space-rail:last-child { display:flex; width:72px; height:min(420px,76vh); min-height:170px; }
+  .ad-space-top { display:none; }
+  .ad-space-note { font-size:.56rem; writing-mode:vertical-rl; }
+}
