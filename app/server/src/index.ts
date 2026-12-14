@@ -177,11 +177,25 @@ app.get("/api/rooms", (_req, res) => {
 });
 
 const clientDist = join(__dirname, "../../client/dist");
-app.use(express.static(clientDist));
+app.use(
+  express.static(clientDist, {
+    setHeaders: (res, path) => {
+      // Vite hashes built JS/CSS filenames, so those can be cached for a long
+      // time. HTML must be revalidated so it points browsers at the new hashes
+      // after each deployment.
+      if (path.endsWith(".html")) {
+        res.setHeader("Cache-Control", "no-cache, must-revalidate");
+      } else if (/\/(assets|cards)\//.test(path)) {
+        res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+      }
+    },
+  }),
+);
 app.get("*", (req, res, next) => {
   if (req.path.startsWith("/socket.io") || req.path.startsWith("/api")) {
     return next();
   }
+  res.setHeader("Cache-Control", "no-cache, must-revalidate");
   res.sendFile(join(clientDist, "index.html"), (err) => {
     if (err) next();
   });
