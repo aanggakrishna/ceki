@@ -1,4 +1,4 @@
-import { getWaits, getCardDef, SHUFFLE_MS, PACKET_MS, ARRANGE_MS } from "@ceki/shared";
+import { getWaits, getWaitingType, getCardDef, SHUFFLE_MS, PACKET_MS, ARRANGE_MS } from "@ceki/shared";
 import { GameGuide } from "./GameGuide";
 import { playCardSound } from "../lib/cardSound";
 import {
@@ -244,6 +244,8 @@ export function GameTable({
   const flyWaiters = useRef<Map<string, () => void>>(new Map());
   const [dragId, setDragId] = useState<string | null>(null);
   const [showDiscards, setShowDiscards] = useState(false);
+  const [winRevealUntil, setWinRevealUntil] = useState<number | null>(null);
+  const [winRevealNow, setWinRevealNow] = useState(() => Date.now());
   const prevPublic = useRef<PublicGameState | null>(null);
   /** Only play table fly FX when lastAction actually changes (not on reorder/sync). */
   const prevLastAction = useRef<string | null | undefined>(undefined);
@@ -299,6 +301,31 @@ export function GameTable({
   const winner = publicState.players.find(
     (p) => p.id === publicState.winnerId
   );
+  // If the winning nyaga was waiting on another player's stock draw, pause
+  // the result modal so everyone can see which card completed the hand.
+  const winnerWaitType = winner && publicState.winningCard
+    ? getWaitingType((publicState.revealedHands?.[winner.id] ?? []).filter(
+        (card) => card.instanceId !== publicState.winningCard?.instanceId
+      ))
+    : null;
+  const nyagaObservedWin = Boolean(
+    ended && winner && current && winner.id !== current.id && winnerWaitType === "nyaga"
+  );
+  useEffect(() => {
+    if (!nyagaObservedWin) {
+      setWinRevealUntil(null);
+      return;
+    }
+    const until = Date.now() + 3000;
+    setWinRevealUntil(until);
+    setWinRevealNow(Date.now());
+    const tick = window.setInterval(() => setWinRevealNow(Date.now()), 100);
+    const finish = window.setTimeout(() => setWinRevealUntil(null), 3000);
+    return () => {
+      window.clearInterval(tick);
+      window.clearTimeout(finish);
+    };
+  }, [nyagaObservedWin, publicState.winnerId, publicState.winningCard?.instanceId]);
 
   const playFly = useCallback((payload: Omit<FlyPayload, "id">) => {
     const id = `fly-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
@@ -684,16 +711,42 @@ export function GameTable({
         </DragOverlay>
       </DndContext>
 
-      {ended && (
+      {ended && (winRevealUntil != null && nyagaObservedWin ? (
+        <div className="win-overlay win-reveal-overlay" role="status" aria-live="assertive">
+          <div className="win-reveal-card">
+            <span className="win-reveal-kicker">NYAGA · KARTU COCOK</span>
+            <h2>{winner?.name} melihat kartu yang dibutuhkan</h2>
+            <CardView card={publicState.winningCard!} className="win-reveal-art" />
+            <strong className="win-reveal-card-name">{baliName(publicState.winningCard!.cardId)}</strong>
+            <p>{current?.name} mengambil kartu ini dari deck. Nyaga langsung menang.</p>
+            <span className="win-reveal-countdown">Hasil dalam {Math.max(1, Math.ceil((winRevealUntil - winRevealNow) / 1000))}…</span>
+          </div>
+        </div>
+      ) : (
         <div className="win-overlay">
           <div className="win-modal win-modal-wide">
-            <h2>
-              {!winner ? "Nyapih · Seri" : winner.id === playerId ? "Anda Menang!" : "Permainan Selesai"}
-            </h2>
+            <header className="win-modal-header">
+              <div>
+                <span className="win-modal-kicker">HASIL PERTANDINGAN</span>
+                <h2>
+                  {!winner ? "Nyapih · Seri" : winner.id === playerId ? "Anda Menang!" : "Permainan Selesai"}
+                </h2>
+              </div>
+              <button type="button" className="win-modal-close" onClick={onLeave} aria-label="Tutup hasil dan kembali">
+                ×
+              </button>
+            </header>
             <p>
               {winner ? <strong>{winner.name} · {publicState.result} · {publicState.result === "Ngandang" ? 2 : 1} poin</strong> : "Kocokan habis tanpa pemenang."}
               {winner?.kind === "bot" ? " 🤖" : ""}
             </p>
+
+            {nyagaObservedWin && publicState.winningCard && (
+              <div className="win-reason-banner">
+                <strong>Alasan menang · Nyaga</strong>
+                <span>{winner?.name} melihat {current?.name} mengambil <b>{baliName(publicState.winningCard.cardId)}</b> dari deck. Kartu itu melengkapi susunan nyaga.</span>
+              </div>
+            )}
 
             {publicState.winningCard && (
               <div className="winning-card-banner">
@@ -766,14 +819,12 @@ export function GameTable({
               })}
             </div>
 
-            <div className="row" style={{ justifyContent: "center", marginTop: 12 }}>
-              <button type="button" onClick={onLeave}>
-                Kembali
-              </button>
+            <div className="row win-modal-actions" style={{ justifyContent: "center", marginTop: 12 }}>
+              <button type="button" onClick={onLeave}>Kembali ke beranda</button>
             </div>
           </div>
         </div>
-      )}
+      ))}
     </div>
   );
 }

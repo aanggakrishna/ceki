@@ -1856,3 +1856,32 @@ button:focus-visible, input:focus-visible, select:focus-visible, .hand-card-wrap
 .tutorial-lima .card:nth-child(3) { transform:translateY(-10px); margin-inline:3px; }
 .hand-card-wrap:first-child::after { left:0; }
 .hand-card-wrap:last-child::after { right:0; }
+
+/* Result screen: readable hierarchy, clear close action, and a brief nyaga reveal. */
+.win-modal-header { display:flex; align-items:flex-start; justify-content:space-between; gap:16px; margin-bottom:8px; }
+.win-modal-kicker { display:block; color:#d9c995; font-size:.68rem; font-weight:800; letter-spacing:.14em; }
+.win-modal-header h2 { margin:5px 0 0; text-align:left; }
+.win-modal-close { flex:0 0 42px; width:42px; height:42px; padding:0; display:grid; place-items:center; border:1px solid rgba(242,231,202,.18); border-radius:50%; color:#f5efd9; background:rgba(255,255,255,.07); font-size:1.8rem; line-height:1; }
+.win-modal-close:hover { background:rgba(255,255,255,.14); }
+.win-reason-banner { display:grid; gap:5px; margin:14px 0; padding:12px 14px; border:1px solid rgba(232,195,106,.52); border-radius:12px; background:rgba(232,195,106,.09); color:#f5efd9; line-height:1.5; }
+.win-reason-banner strong { color:#f1d17e; font-size:.8rem; letter-spacing:.04em; text-transform:uppercase; }
+.win-reason-banner span { font-size:.92rem; }
+.win-reveal-overlay { background:rgba(3,19,13,.93); }
+.win-reveal-card { width:min(440px,94vw); padding:26px 22px; display:flex; flex-direction:column; align-items:center; text-align:center; border:1px solid rgba(232,195,106,.65); border-radius:22px; background:radial-gradient(ellipse at 50% 0%,#254936,#0c241a 72%); box-shadow:0 24px 90px #0009,0 0 40px #e8c36a24; animation:winner-arrive .42s cubic-bezier(.19,.92,.25,1) both; }
+.win-reveal-kicker { color:#f0cf78; font-size:.74rem; font-weight:900; letter-spacing:.16em; }
+.win-reveal-card h2 { margin:10px 0 16px; color:#fff5d4; font:700 clamp(1.35rem,5vw,2rem) "Playfair Display",Georgia,serif; }
+.win-reveal-art { width:98px; height:174px; border-radius:12px; box-shadow:0 8px 30px #0008,0 0 22px #efcf77a6; animation:show-winner .65s .08s cubic-bezier(.17,.84,.26,1.15) backwards; }
+.win-reveal-card-name { margin-top:12px; color:#f3d580; font-size:1.05rem; }
+.win-reveal-card p { margin:8px 0 16px; color:#e3e7dd; line-height:1.5; }
+.win-reveal-countdown { color:#b8c5b9; font-size:.78rem; font-variant-numeric:tabular-nums; }
+.win-modal-actions button { min-height:44px; }
+@media (max-width:600px) {
+  .win-overlay { padding:10px; align-items:center; }
+  .win-modal-wide { width:100%; max-width:100%; max-height:calc(100dvh - 20px); padding:14px; border-radius:16px; }
+  .win-modal-header { gap:8px; }
+  .win-modal-close { flex-basis:38px; width:38px; height:38px; }
+  .win-reveal-card { padding:22px 16px; }
+  .win-reveal-art { width:78px; height:138px; }
+  .win-reason-banner { padding:10px 11px; }
+  .win-reason-banner span { font-size:.84rem; }
+}
