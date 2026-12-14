@@ -608,16 +608,22 @@ export function GameTable({
     const card = pile.at(-1);
     const owner = publicState.players.find(p => p.id === id)?.name ?? "pemain";
     const canTakeThis = Boolean(canTake && previous?.id === id && card?.instanceId === latestDiscard?.instanceId);
+    const selectDiscard = () => {
+      if (canTakeThis) void onDraw("discard", id);
+      else inspect(id);
+    };
     const display = <div className="seat-discard">
-      <button type="button" className="seat-pile" onClick={() => inspect(id)}
-        aria-label={`Lihat ${pile.length} buangan ${owner}${card ? ", terakhir " + baliName(card.cardId) : ""}`}>
+      <button type="button" className={`seat-pile ${canTakeThis ? "can-take" : ""}`} onClick={selectDiscard}
+        aria-label={canTakeThis ? `Ambil buangan dari ${owner}` : `Lihat ${pile.length} buangan ${owner}${card ? ", terakhir " + baliName(card.cardId) : ""}`}>
         <span ref={el => { if (el) piles.current.set(id, el); else piles.current.delete(id); }}>
           {card && <CardView card={card} />}
         </span>
         <small>{pile.length}</small>
       </button>
       {id !== playerId && canTakeThis && <button type="button" className="seat-pile-take"
-        onClick={() => void onDraw("discard", id)} aria-label={`Ambil buangan dari ${owner}`}>
+        onPointerDown={(event) => event.stopPropagation()}
+        onClick={(event) => { event.stopPropagation(); void onDraw("discard", id); }}
+        aria-label={`Ambil buangan dari ${owner}`}>
         Ambil buangan
       </button>}
     </div>;
