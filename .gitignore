@@ -27,3 +27,5 @@ app/shared/data/
 *.log
 .vscode/
 .idea/
+
+.ceki-data/

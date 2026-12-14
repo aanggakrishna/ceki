@@ -8,5 +8,10 @@ services:
     environment:
       NODE_ENV: production
       PORT: 80
+    volumes:
+      - ceki-data:/data
     init: true
     restart: unless-stopped
+
+volumes:
+  ceki-data:

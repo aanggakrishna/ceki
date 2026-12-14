@@ -8,3 +8,5 @@ app/client/*.tsbuildinfo
 app/client/tsconfig.tsbuildinfo
 npm-debug.log*
 .DS_Store
+
+**/.ceki-data

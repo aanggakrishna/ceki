@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { updateCardNames } from "../lib/cardNames";
 import { io, type Socket } from "socket.io-client";
 import type {
   PrivateView,
@@ -46,6 +47,7 @@ export function useOnlineGame() {
   const rejoinAttempted = useRef(false);
 
   const wireSocket = useCallback((socket: Socket) => {
+    socket.on("cards:updated", updateCardNames);
     socket.on("connect", () => setConnected(true));
     socket.on("disconnect", () => {
       rejoinAttempted.current = false;

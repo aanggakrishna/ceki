@@ -1,3 +1,4 @@
+import { useCardName } from "./lib/cardNames";
 import { CardCatalog } from "./components/GameGuide";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { enableCardAudio } from "./lib/cardSound";
@@ -194,7 +195,6 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
           busy={offline.busy}
           setBeforeAction={offline.setBeforeAction}
         />
-        <AdSpace placement="rail" side="right" />
       </div>
     );
   }
@@ -230,7 +230,6 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
           busy={!online.connected || online.rejoining}
           error={!online.connected || online.rejoining ? "Menghubungkan kembali ke meja…" : online.error}
         />
-        <AdSpace placement="rail" side="right" />
       </div>
     );
   }
@@ -677,7 +676,7 @@ const TUTORIAL_SLIDES = [
     title: "Bangun soca dan serigat",
     body: "Soca adalah tiga kartu dengan gambar yang sama persis. Serigat dua terdiri dari sepasang kartu dan satu motif lain dengan tepi sama. Serigat telu memakai tiga motif berbeda setepi.",
     visual: "melds",
-    note: "Likas, Lojor, dan Cina juga satu kelompok khusus.",
+    note: "",
   },
   {
     eyebrow: "SUSUN 11 KARTU",
@@ -753,6 +752,7 @@ function TutorialVisual({ kind }: { kind: string }) {
 
 function TutorialOverlay({ onClose }: { onClose: () => void }) {
   const [index, setIndex] = useState(0);
+  const baliName = useCardName();
   const slide = TUTORIAL_SLIDES[index]!;
   const last = index === TUTORIAL_SLIDES.length - 1;
   useEffect(() => {
@@ -769,7 +769,7 @@ function TutorialOverlay({ onClose }: { onClose: () => void }) {
       <section className="tutorial-modal" role="dialog" aria-modal="true" aria-labelledby="tutorial-title" aria-describedby="tutorial-body">
         <div className="tutorial-topline"><span className="tutorial-brand"><i>♣</i> CEKI <small>· PANDUAN PEMAIN</small></span><button className="tutorial-close" type="button" onClick={onClose} aria-label="Lewati tutorial">×</button></div>
         <div className="tutorial-content" key={index}>
-          <div className="tutorial-copy"><span className="tutorial-eyebrow">{slide.eyebrow}</span><h2 id="tutorial-title">{slide.title}</h2><p id="tutorial-body">{slide.body}</p><div className="tutorial-note"><span>✦</span>{slide.note}</div></div>
+          <div className="tutorial-copy"><span className="tutorial-eyebrow">{slide.eyebrow}</span><h2 id="tutorial-title">{slide.title}</h2><p id="tutorial-body">{slide.body}</p><div className="tutorial-note"><span>✦</span>{slide.note || [baliName("old_thousand"), baliName("red_flower"), "dan " + baliName("white_flower")].join(", ") + " juga satu kelompok khusus."}</div></div>
           <TutorialVisual kind={slide.visual} />
         </div>
         <div className="tutorial-footer"><div className="tutorial-progress" aria-label={`Slide ${index + 1} dari ${TUTORIAL_SLIDES.length}`}><div className="tutorial-dots">{TUTORIAL_SLIDES.map((item, i) => <button key={item.title} type="button" className={i === index ? "active" : i < index ? "complete" : ""} onClick={() => setIndex(i)} aria-label={`Buka slide ${i + 1}`} />)}</div><span>{String(index + 1).padStart(2, "0")} <i>/</i> {String(TUTORIAL_SLIDES.length).padStart(2, "0")}</span></div>

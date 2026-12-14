@@ -1,3 +1,4 @@
+import { useCardName } from "../lib/cardNames";
 import {
   SortableContext,
   arrayMove,
@@ -5,20 +6,21 @@ import {
   useSortable,
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { getCardDef, type CardInstance } from "@ceki/shared";
+import { type CardInstance, type Meld } from "@ceki/shared";
 import { CardView } from "./CardView";
 
 function SortableCard({
   card,
   selected,
   onSelect,
-  showDiscardHint,
+  group,
 }: {
   card: CardInstance;
   selected: boolean;
   onSelect: (id: string) => void;
-  showDiscardHint?: boolean;
+  group?: { index: number; label: string };
 }) {
+  const baliName = useCardName();
   const {
     attributes,
     listeners,
@@ -37,11 +39,11 @@ function SortableCard({
   return (
     <div
       ref={setNodeRef} data-card-id={card.instanceId}
-      style={style}
+      style={style} data-group={group?.index}
       className={`hand-card-wrap ${selected ? "is-selected" : ""}`}
       {...attributes}
       {...listeners}
-      aria-label={getCardDef(card.cardId).names.local_bali.primary}
+      aria-label={baliName(card.cardId)}
     >
       <CardView
         card={card}
@@ -49,9 +51,7 @@ function SortableCard({
         className={isDragging ? "dragging" : ""}
         onClick={() => onSelect(card.instanceId)}
       />
-      {selected && showDiscardHint && (
-        <span className="card-drag-hint">Seret ke buangan</span>
-      )}
+      {group && <span className="meld-tag">{group.label} {group.index}</span>}
     </div>
   );
 }
@@ -65,6 +65,8 @@ interface Props {
   canDiscard?: boolean;
   onDiscardSelected?: () => void;
   ids: string[];
+  melds: Meld[];
+  discard: React.ReactNode;
 }
 
 export function Hand({
@@ -74,14 +76,19 @@ export function Hand({
   handRef,
   canDiscard,
   onDiscardSelected,
-  ids,
+  ids, melds, discard,
 }: Props) {
+  const baliName = useCardName();
+  const groups = new Map(melds.flatMap((meld, i) => meld.cards.map(card =>
+    [card.instanceId, { index: i + 1, label: meld.kind === "soca" ? "Soca" : "Serigat" }] as const
+  )));
   const selected = cards.find(card => card.instanceId === selectedId);
   return (
     <div className="hand-area" ref={handRef as React.RefObject<HTMLDivElement>}>
       <div className="hand-toolbar">
         <h3>{cards.length} kartu</h3>
-        {selected && <strong className="hand-name" aria-live="polite">{getCardDef(selected.cardId).names.local_bali.primary}</strong>}
+        {discard}
+        {selected && <strong className="hand-name" aria-live="polite">{baliName(selected.cardId)}</strong>}
         <p className="hint hand-hint hide-compact">
           Geser untuk menyusun · Pilih kartu untuk melihat namanya
         </p>
@@ -102,7 +109,7 @@ export function Hand({
               key={card.instanceId}
               card={card}
               selected={selectedId === card.instanceId}
-              showDiscardHint={false}
+              group={groups.get(card.instanceId)}
               onSelect={(id) => onSelect(selectedId === id ? null : id)}
             />
           ))}

@@ -1,3 +1,4 @@
+import { catalog, count, management } from "./admin.js";
 import { createServer } from "node:http";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -157,6 +158,7 @@ function onTurnTimeout(io: Server, room: Room): void {
   room.state = result.state;
   emitRoom(io, room);
   if (room.state.phase === "ended") {
+    count("finished");
     clearTurnTimer(room);
     broadcastLobby(io);
     return;
@@ -165,17 +167,23 @@ function onTurnTimeout(io: Server, room: Room): void {
 }
 
 function afterGameMutation(io: Server, room: Room): void {
+  if (room.state.phase === "ended") count("finished");
   emitRoom(io, room);
   armTurnTimer(io, room);
 }
 
 const app = express();
+app.use("/api", management(
+  () => [...rooms.values()].filter(r => r.state.phase.startsWith("turn_")).length,
+  () => io.emit("cards:updated", catalog())
+));
 app.use(cors());
 app.get("/health", (_req, res) => res.json({ ok: true }));
 app.get("/api/rooms", (_req, res) => {
   res.json({ rooms: listPublicRooms() });
 });
 
+app.use("/admin", (_req, res, next) => { res.set("X-Robots-Tag", "noindex"); next(); });
 const clientDist = join(__dirname, "../../client/dist");
 app.use(
   express.static(clientDist, {
@@ -216,6 +224,7 @@ io.on("connection", (socket) => {
     socket.emit("lobby:rooms", roomsList);
   });
 
+  socket.emit("cards:updated", catalog());
   socket.on(
     "room:create",
     (
@@ -253,6 +262,7 @@ io.on("connection", (socket) => {
         startDeadlineAt: null,
       };
       rooms.set(code, room);
+      count("rooms");
       socket.leave(LOBBY_CHANNEL);
       socket.join(code);
       ack?.({
@@ -391,6 +401,7 @@ io.on("connection", (socket) => {
       return;
     }
     room.state = result.state;
+    count("online", room.state.players.map(p => p.id));
     ack?.({ ok: true });
     afterGameMutation(io, room);
     broadcastLobby(io);

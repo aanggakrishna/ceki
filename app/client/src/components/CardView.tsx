@@ -1,4 +1,5 @@
-import { cardImagePath, getCardDef, type CardInstance } from "@ceki/shared";
+import { useCardName } from "../lib/cardNames";
+import { cardImagePath, type CardInstance } from "@ceki/shared";
 
 interface Props {
   card?: CardInstance | null;
@@ -19,6 +20,7 @@ export function CardView({
   style,
   title,
 }: Props) {
+  const baliName = useCardName();
   if (faceDown || !card) {
     return (
       <div
@@ -36,12 +38,12 @@ export function CardView({
       className={`card ${selected ? "selected" : ""} ${className}`}
       onClick={onClick}
       style={style}
-      title={title ?? getCardDef(card.cardId).names.local_bali.primary}
+      title={title ?? baliName(card.cardId)}
       role={onClick ? "button" : undefined}
     >
       <img
         src={cardImagePath(card.cardId)}
-        alt={getCardDef(card.cardId).names.local_bali.primary}
+        alt={baliName(card.cardId)}
         draggable={false}
       />
     </div>

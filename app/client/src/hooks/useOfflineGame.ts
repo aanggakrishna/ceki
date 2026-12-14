@@ -13,6 +13,7 @@ import {
 } from "@ceki/shared";
 import {
   clearOfflineState,
+  getOrCreatePlayerId,
   loadOfflineState,
   saveOfflineState,
 } from "../lib/persist";
@@ -257,6 +258,10 @@ export function useOfflineGame() {
         humanName: opts.name || "Pemain",
         botCount: opts.botCount,
       });
+      void fetch("/api/offline-start", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: getOrCreatePlayerId() }), keepalive: true,
+      }).catch(() => {}); // Local play remains available without a connection.
       setState(game);
       stateRef.current = game;
       scheduleBots();

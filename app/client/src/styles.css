@@ -1938,3 +1938,81 @@ button:focus-visible, input:focus-visible, select:focus-visible, .hand-card-wrap
   text-underline-offset: 4px;
 }
 .home-screen .rules-link:is(:hover, :focus-visible) { color: var(--gold); }
+
+/* Kartu satu kelompok memakai nomor dan warna yang sama. */
+.hand-card-wrap[data-group="1"] { --group:#ffd07d; }
+.hand-card-wrap[data-group="2"] { --group:#7ae2c0; }
+.hand-card-wrap[data-group="3"] { --group:#b1beff; }
+.hand-card-wrap[data-group="4"] { --group:#ffabbc; }
+.hand-card-wrap[data-group] .card { border-color:var(--group); outline:1px solid var(--group); }
+.meld-tag {
+  position:absolute; bottom:0; z-index:3; width:100%; text-align:center;
+  color:#071d19; background:var(--group); border-radius:0 0 5px 5px;
+  font:bold clamp(7px,calc(var(--card-w) * .195),11px)/1.4 system-ui;
+  pointer-events:none; white-space:nowrap; transition:transform .15s;
+}
+.is-selected .meld-tag { transform:translateY(-8px); }
+.card.dragging + .meld-tag { opacity:.35; }
+.hand-toolbar .hand-name { overflow:hidden; text-overflow:ellipsis; min-width:0; }
+.hand-toolbar :is(h3,button) { flex:none; }
+.seat-pile {
+  --pile-width:clamp(20px,3.8dvh,36px);
+  position:relative; padding:0; margin:0; border:0; background:none; box-shadow:none;
+  display:inline-flex; align-items:center; justify-content:center; min-width:30px;
+}
+.seat-pile > span {
+  display:block; width:var(--pile-width); aspect-ratio:1/2.16;
+  outline:1px dashed #95b2a47a; border-radius:4px;
+}
+.seat-pile .card { width:100%; height:100%; border:0; border-radius:4px; touch-action:auto; }
+.seat-pile small {
+  position:absolute; bottom:-2px; right:-3px; padding:1px 4px; background:#edd194;
+  color:#13281e; border-radius:6px; font:700 10px/1.25 system-ui;
+}
+.hand-toolbar .seat-pile { --pile-width:15px; }
+.seat .seat-pile { float:right; margin:2px 4px 3px 6px; }
+.seat:has(.seat-pile) { display:flow-root; }
+.discard-history { background:none; width:min(760px,96vw); padding:0; border:0; max-height:92dvh; }
+.discard-history::backdrop { background:#02110fd9; }
+.discard-history .discard-modal { max-height:90dvh; }
+.discard-history .discard-small-card-art { width:28px; height:60px; touch-action:pan-y; }
+.discard-history .discard-small-cards { row-gap:14px; padding-bottom:10px; }
+.discard-history .discard-player-heading { overflow-wrap:anywhere; }
+.live-discards { display:none; }
+@media (min-width:1100px) and (min-height:580px) {
+  .live-discards {
+    display:flex; flex-direction:column; gap:10px; position:fixed; top:6px; bottom:6px;
+    right:max(6px,calc((100vw - 1200px)/2 - 164px));
+    width:clamp(106px,calc((100vw - 1200px)/2 - 16px),154px);
+    background:#091f1c; border:1px solid #456157; border-radius:14px; padding:10px 5px;
+    font-size:.77rem; color:var(--gold); text-align:center;
+  }
+  .live-discards > button { padding:6px; margin-inline:4px; }
+  .live-scroll { overflow-y:auto; overscroll-behavior:contain; overflow-anchor:none; min-height:0; }
+  .live-scroll p { color:var(--muted); }
+  .live-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:0 4px; padding:4px 3px; }
+  .live-grid button {
+    position:relative; width:100%; padding:0; background:none; box-shadow:none;
+    border:0; color:var(--cream); border-radius:4px; aspect-ratio:1/1.08;
+  }
+  .live-grid button:nth-last-child(-n+2):nth-child(odd), .live-grid button:last-child { aspect-ratio:1/2.16; }
+  .live-grid .card { position:absolute; top:0; width:100%; height:auto; aspect-ratio:1/2.16; touch-action:pan-y; }
+  .live-grid small {
+    position:absolute; inset:0 0 auto; border-radius:4px 4px 0 0; color:#fff2ce;
+    background:#08221bea; font-size:10px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+  }
+  .live-grid button:is(:hover,:focus-visible) { z-index:2; }
+}
+@media (min-width:1100px) and (max-width:1443px) and (min-height:580px) {
+  .play-shell { padding-right:max(6px,calc(124px - max(0px,(100vw - 1200px)/2))); }
+}
+@media (max-width:760px), (max-height:650px) {
+  .seat .seat-pile { --pile-width:16px; min-width:22px; margin:1px 3px 2px; }
+  .seat .seat-pile small { font-size:9px; }
+  .table-wrap .hand-toolbar { gap:5px; }
+  .hand-toolbar .seat-pile { --pile-width:13px; }
+}
+@media (max-width:760px) and (orientation:portrait) {
+  .seat .seat-pile { float:none; }
+  .seat:has(.seat-pile) .opp-cards { display:none; }
+}
