@@ -3,7 +3,9 @@ import {
   applyAction,
   autoPlayIdleTurn,
   botChooseAction,
+  chooseAutoDiscardId,
   createOfflineGame,
+  getBlockedDiscardIds,
   pauseGame,
   resumeGame as resumeGameState,
   toPrivateView,
@@ -110,6 +112,13 @@ export function useOfflineGame() {
             : action.type === "DECLARE_WIN"
               ? { playerId: action.playerId, kind: "win" }
               : null;
+
+      // Reject a locked discard before its fly-out animation plays.
+      if (action.type === "DISCARD" && getBlockedDiscardIds(s, action.playerId).includes(action.instanceId)) {
+        const result = applyAction(s, action);
+        setError(result.error ?? "Kartu ini belum boleh dibuang.");
+        return null;
+      }
 
       if (visible && beforeActionRef.current) {
         setAnimating(true);
@@ -224,11 +233,13 @@ export function useOfflineGame() {
       if (beforeActionRef.current) {
         setAnimating(true);
         try {
+          // Animate the card auto-play will actually throw (the drawn card may be locked).
+          const autoId = s.phase === "turn_must_discard" ? chooseAutoDiscardId(s) : s.drawnCard?.instanceId;
           await beforeActionRef.current({
             playerId: HUMAN_ID,
             kind: s.phase === "turn_choose_source" ? "draw_stock" : "discard",
-            instanceId: s.drawnCard?.instanceId,
-            cardId: s.drawnCard?.cardId,
+            instanceId: autoId,
+            cardId: s.players[s.currentSeat]?.hand.find((card) => card.instanceId === autoId)?.cardId ?? s.drawnCard?.cardId,
           });
         } finally {
           setAnimating(false);

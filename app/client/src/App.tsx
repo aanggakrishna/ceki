@@ -265,7 +265,7 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
     const shareUrl = code ? buildRoomShareUrl(code) : "";
     return (
       <div className="app-shell waiting-screen ad-page-layout">
-        <AdSpace placement="rail" />
+        <AdSpace placement="rail" side="left" />
         <main className="ad-page-main">
         <AdSpace placement="top" />
         <div className="hero online-lobby-hero">
@@ -636,7 +636,7 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
   // ── Home ──────────────────────────────────────────────────
   return (
     <div className="app-shell home-screen ad-page-layout">
-      <AdSpace placement="rail" />
+      <AdSpace placement="rail" side="left" />
       <main className="ad-page-main">
       <AdSpace placement="top" />
       <div className="hero home-hero">

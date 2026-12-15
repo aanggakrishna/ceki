@@ -1,6 +1,6 @@
 import { getCardDef } from "./deck.js";
 import { countKeys, getWaitingHand } from "./groups.js";
-import { applyAction } from "./engine.js";
+import { applyAction, getBlockedDiscardIds } from "./engine.js";
 import type { FullGameState, GameAction } from "./types.js";
 
 function scoreDiscardKeep(handCardIds: string[]): number {
@@ -42,9 +42,11 @@ export function botChooseAction(
   }
 
   if (state.phase === "turn_must_discard") {
-    let bestId = player.hand[0]!.instanceId;
+    const blocked = new Set(getBlockedDiscardIds(state, playerId));
+    let bestId = player.hand.find((c) => !blocked.has(c.instanceId))!.instanceId;
     let bestScore = -Infinity;
     for (const card of player.hand) {
+      if (blocked.has(card.instanceId)) continue;
       const remaining = player.hand
         .filter((c) => c.instanceId !== card.instanceId)
         .map((c) => c.cardId);

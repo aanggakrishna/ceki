@@ -42,7 +42,36 @@ function cloneState(state: FullGameState): FullGameState {
     drawnCard: state.drawnCard ? { ...state.drawnCard } : null,
     drawSource: state.drawSource ?? null,
     winningCard: state.winningCard ? { ...state.winningCard } : null,
+    takenFromDiscard: Object.fromEntries(Object.entries(state.takenFromDiscard ?? {}).map(([id, cards]) => [id, cards.map((c) => ({ ...c }))])),
+    discardLocks: (state.discardLocks ?? []).map((lock) => ({ ...lock })),
   };
+}
+
+/**
+ * Hand cards the player may not discard: same cardId as one of their discards
+ * that the next player took and still holds. Discarding is still allowed when
+ * it leaves the player nyaga or mecari. If every card would be blocked, none
+ * are, so the turn can always finish.
+ */
+export function getBlockedDiscardIds(state: FullGameState, playerId: string): string[] {
+  const player = state.players.find((p) => p.id === playerId);
+  const locked = new Set((state.discardLocks ?? []).filter((l) => l.ownerId === playerId).map((l) => l.cardId));
+  if (!player || !locked.size) return [];
+  const choosing = player.hand.length === HAND_SIZE + 1;
+  const blocked = player.hand.filter((card) => locked.has(card.cardId) &&
+    !(choosing && getWaitingHand(player.hand.filter((c) => c.instanceId !== card.instanceId))));
+  if (choosing && blocked.length === player.hand.length) return [];
+  return blocked.map((card) => card.instanceId);
+}
+
+/** Card thrown when a turn times out: the drawn card if allowed, else the last allowed card. */
+export function chooseAutoDiscardId(state: FullGameState): string | undefined {
+  const current = state.players[state.currentSeat];
+  if (!current) return undefined;
+  const blocked = new Set(getBlockedDiscardIds(state, current.id));
+  const drawnId = state.drawnCard?.instanceId;
+  if (drawnId && !blocked.has(drawnId) && current.hand.some((c) => c.instanceId === drawnId)) return drawnId;
+  return [...current.hand].reverse().find((c) => !blocked.has(c.instanceId))?.instanceId;
 }
 
 /** Refresh deadline for the current play phase (or clear if not playing). */
@@ -171,6 +200,8 @@ export function startGame(state: FullGameState): ActionResult {
   s.stock = deck;
   s.discardPiles = Object.fromEntries(s.players.map((p) => [p.id, []]));
   s.discardOrder = [];
+  s.takenFromDiscard = {};
+  s.discardLocks = [];
   s.drawnCard = null;
   s.drawSource = null;
   s.winnerId = null;
@@ -286,6 +317,8 @@ export function applyAction(
         }
         const card = pile.pop()!;
         s.discardOrder = s.discardOrder.filter((id) => id !== card.instanceId);
+        (s.takenFromDiscard![actor.id] ??= []).push({ ...card });
+        s.discardLocks!.push({ ownerId: previousPlayer!.id, takerId: actor.id, cardId: card.cardId });
         s.drawnCard = card;
         s.drawSource = "discard";
         actor.hand.push(card);
@@ -339,7 +372,23 @@ export function applyAction(
       if (idx === -1) {
         return { ok: false, error: "Card not in hand", state: s };
       }
+      if (getBlockedDiscardIds(s, actor.id).includes(action.instanceId)) {
+        const cardId = actor.hand[idx]!.cardId;
+        const lock = s.discardLocks!.find((l) => l.ownerId === actor.id && l.cardId === cardId);
+        const taker = s.players.find((p) => p.id === lock?.takerId)?.name ?? "pemain berikutnya";
+        return {
+          ok: false,
+          error: `Kartu ini belum boleh dibuang. ${taker} mengambil buanganmu yang sama; tunggu sampai ia membuangnya, atau buang kartu ini saat bisa nyaga/mecari.`,
+          state: s,
+        };
+      }
       const [card] = actor.hand.splice(idx, 1);
+      // The taker discarding the same card lifts one lock on the original owner.
+      const released = s.discardLocks!.findIndex((l) => l.takerId === actor.id && l.cardId === card!.cardId);
+      if (released !== -1) s.discardLocks!.splice(released, 1);
+      if (s.takenFromDiscard![actor.id]) {
+        s.takenFromDiscard![actor.id] = s.takenFromDiscard![actor.id]!.filter((c) => c.instanceId !== card!.instanceId);
+      }
       (s.discardPiles[actor.id] ??= []).push(card!);
       s.discardOrder.push(card!.instanceId);
       s.drawnCard = null;
@@ -442,13 +491,9 @@ export function autoPlayIdleTurn(state: FullGameState): ActionResult {
     return { ok: false, error: "Unexpected phase after draw", state: s };
   }
 
-  // After draw (or already must_discard): throw the card just obtained if possible
+  // After draw (or already must_discard): throw the card just obtained if allowed
   const current = s.players[s.currentSeat]!;
-  const drawnId = s.drawnCard?.instanceId;
-  let discardId =
-    drawnId && current.hand.some((c) => c.instanceId === drawnId)
-      ? drawnId
-      : current.hand[current.hand.length - 1]?.instanceId;
+  const discardId = chooseAutoDiscardId(s);
 
   if (!discardId) {
     return { ok: false, error: "No card to auto-discard", state: s };
@@ -525,6 +570,7 @@ export function toPublicState(state: FullGameState): PublicGameState {
     revealedHands,
     revealedMelds,
     winningCard: state.winningCard ? { ...state.winningCard } : null,
+    takenFromDiscard: Object.fromEntries(Object.entries(state.takenFromDiscard ?? {}).map(([id, cards]) => [id, cards.map((c) => ({ ...c }))])),
   };
 }
 
@@ -553,6 +599,13 @@ export function toPrivateView(
         : null,
     canDeclareWin: false,
     waitingType: getWaitingType(p.hand),
+    blockedDiscardIds: getBlockedDiscardIds(state, playerId),
+    discardLocks: (state.discardLocks ?? [])
+      .filter((lock) => lock.ownerId === playerId)
+      .map((lock) => ({
+        cardId: lock.cardId,
+        takerName: state.players.find((x) => x.id === lock.takerId)?.name ?? "Pemain",
+      })),
   };
 }
 

@@ -32,6 +32,7 @@ import type {
   WaitingType,
 } from "@ceki/shared";
 import { CardView } from "./CardView";
+import { TakenCards } from "./TakenCards";
 import { Hand, reorderCards } from "./Hand";
 import {
   FlyingCard,
@@ -193,6 +194,7 @@ function OpponentSeat({
   isWinner,
   revealed,
   discard,
+  taken,
   seatRef,
 }: {
   player: PublicPlayer;
@@ -200,6 +202,7 @@ function OpponentSeat({
   isWinner: boolean;
   revealed: CardInstance[] | null;
   discard: React.ReactNode;
+  taken: CardInstance[];
   seatRef: (el: HTMLDivElement | null) => void;
 }) {
   const showFaceUp = revealed != null && revealed.length > 0;
@@ -235,6 +238,7 @@ function OpponentSeat({
               <CardView key={i} faceDown className="mini" />
             ))}
       </div>
+      {!showFaceUp && <TakenCards cards={taken} playerName={player.name} />}
       </div>
     </div>
   );
@@ -407,6 +411,25 @@ export function GameTable({
   const activeWait = waits[0];
   const melds = useMemo(() => activeWait?.melds ?? handGroups(privateView?.hand ?? []), [activeWait, privateView?.hand]);
   const baliName = useCardName();
+  const blockedDiscardIds = useMemo(() => new Set(privateView?.blockedDiscardIds ?? []), [privateView?.blockedDiscardIds]);
+  const [lockNotice, setLockNotice] = useState<string | null>(null);
+  useEffect(() => {
+    if (!lockNotice) return;
+    const timer = window.setTimeout(() => setLockNotice(null), 4500);
+    return () => window.clearTimeout(timer);
+  }, [lockNotice]);
+  /** Discard unless the card is locked by the discard-take rule; then explain why. */
+  function discardCard(instanceId: string) {
+    if (blockedDiscardIds.has(instanceId)) {
+      const card = privateView?.hand.find((c) => c.instanceId === instanceId);
+      const taker = privateView?.discardLocks?.find((l) => l.cardId === card?.cardId)?.takerName ?? "Pemain berikutnya";
+      setLockNotice(`${card ? baliName(card.cardId) : "Kartu ini"} belum boleh dibuang: ${taker} mengambil buanganmu yang sama. Tunggu sampai ${taker} membuangnya, atau buang saat bisa nyaga/mecari.`);
+      return;
+    }
+    setLockNotice(null);
+    void onDiscard(instanceId);
+    onSelect(null);
+  }
 
   const current = publicState.players.find(
     (p) => p.seat === publicState.currentSeat
@@ -643,10 +666,7 @@ export function GameTable({
 
     if (over?.id === DISCARD_ZONE || over?.id === ARENA_DISCARD_ZONE || releasedAboveHand) {
       // Dropping in the discard slot or clearly above the hand discards the card.
-      if (canDiscard && !busy) {
-        void onDiscard(activeId);
-        onSelect(null);
-      }
+      if (canDiscard && !busy) discardCard(activeId);
       return;
     }
 
@@ -705,6 +725,7 @@ export function GameTable({
           active={!ended && player.seat === publicState.currentSeat}
           isWinner={ended && player.id === publicState.winnerId}
           discard={playerPile(player.id)}
+          taken={publicState.takenFromDiscard?.[player.id] ?? []}
           revealed={revealed}
           seatRef={(el) => {
             if (el) seatRefs.current.set(player.id, el);
@@ -894,7 +915,7 @@ export function GameTable({
 
               </div>
 
-              {error && <p className="error-toast">{error}</p>}
+              {(error || lockNotice) && <p className="error-toast" role="alert">{error || lockNotice}</p>}
             </div>
 
             {renderSeat("right")}
@@ -944,10 +965,9 @@ export function GameTable({
             canDiscard={canDiscard}
             isDragging={dragId != null}
             onDiscardSelected={() => {
-              if (!selectedId) return;
-              void onDiscard(selectedId);
-              onSelect(null);
+              if (selectedId) discardCard(selectedId);
             }}
+            blockedIds={blockedDiscardIds}
           />
         )}
 

@@ -7,8 +7,12 @@ import {
   addPlayer,
   isWinningHand,
   isCekiHand,
+  autoPlayIdleTurn,
+  toPrivateView,
+  toPublicState,
 } from "./engine.js";
-import { getWaits, completeWait, canFormMeld, findAllMeldPartition } from "./groups.js";
+import { botChooseAction } from "./bot.js";
+import { getWaits, getWaitingHand, completeWait, canFormMeld, findAllMeldPartition } from "./groups.js";
 import { cardImagePath, getCardDef } from "./deck.js";
 import type { CardInstance } from "./types.js";
 
@@ -254,5 +258,89 @@ describe("Jembrana", () => {
     state.players[0]!.hand[10] = c("ban_9");
     expect(draw("ban_4")).toMatchObject({winnerId:"bot-1",result:"Ngambah"});
     expect(draw("tong_9")).toMatchObject({winnerId:null,result:"Nyapih",phase:"ended"});
+  });
+});
+
+describe("taking a discard", () => {
+  const X = "sok_9";
+  // Eleven unrelated cards; asserted below to be no waiting hand.
+  const filler = ["ban_5", "sok_6", "tong_7", "ban_8", "sok_1", "tong_2", "ban_3", "sok_4", "tong_5", "ban_6", "sok_7"]
+    .map((id) => c(id, 50));
+  const mecari = [
+    c("ban_1"), c("ban_1", 1), c("ban_1", 2),
+    c("ban_2"), c("sok_2"), c("tong_2"),
+    c("ban_3"), c("sok_3"), c("tong_3"),
+    c("ban_4"), c("ban_4", 1),
+  ];
+
+  /** A (seat 0) discards X, Bot 1 (seat 1) takes it, then it is A's discard turn holding another X. */
+  function lockedState() {
+    let s = createOfflineGame({ humanId: "a", humanName: "A", botCount: 2, seed: 7 });
+    s.readyAt = 0;
+    s.players[0]!.hand = [...filler, c(X, 0)];
+    s.phase = "turn_must_discard";
+    s.currentSeat = 0;
+    s = applyAction(s, { type: "DISCARD", instanceId: `${X}#0`, playerId: "a" }).state;
+    const take = applyAction(s, { type: "DRAW", source: "discard", playerId: "bot-1", discardPlayerId: "a" });
+    expect(take.ok).toBe(true);
+    s = take.state;
+    // Skip ahead to A's next discard with a second copy of X just drawn.
+    s.players[0]!.hand = [...filler, c(X, 1)];
+    s.drawnCard = c(X, 1);
+    s.phase = "turn_must_discard";
+    s.currentSeat = 0;
+    return s;
+  }
+
+  it("shows the taken card to everyone while the taker holds it", () => {
+    const s = lockedState();
+    expect(toPublicState(s).takenFromDiscard["bot-1"]).toEqual([c(X, 0)]);
+  });
+
+  it("blocks the original discarder from throwing the same card", () => {
+    const s = lockedState();
+    expect(getWaitingHand(filler)).toBeNull();
+    expect(toPrivateView(s, "a")?.blockedDiscardIds).toEqual([`${X}#1`]);
+    expect(toPrivateView(s, "a")?.discardLocks).toEqual([{ cardId: X, takerName: "Bot 1" }]);
+
+    const r = applyAction(s, { type: "DISCARD", instanceId: `${X}#1`, playerId: "a" });
+    expect(r.ok).toBe(false);
+    expect(r.error).toContain("Bot 1");
+    expect(applyAction(s, { type: "DISCARD", instanceId: filler[0]!.instanceId, playerId: "a" }).ok).toBe(true);
+  });
+
+  it("keeps bots and timeout auto-play away from a blocked card", () => {
+    const s = lockedState();
+    const action = botChooseAction(s, "a");
+    expect(action?.type).toBe("DISCARD");
+    expect(action && "instanceId" in action && action.instanceId).not.toBe(`${X}#1`);
+
+    const auto = autoPlayIdleTurn(s);
+    expect(auto.ok).toBe(true);
+    expect(auto.state.players[0]!.hand.some((card) => card.instanceId === `${X}#1`)).toBe(true);
+  });
+
+  it("lifts the block once the taker discards that card", () => {
+    let s = lockedState();
+    s.currentSeat = 1;
+    const release = applyAction(s, { type: "DISCARD", instanceId: `${X}#0`, playerId: "bot-1" });
+    expect(release.ok).toBe(true);
+    s = release.state;
+    expect(s.discardLocks).toEqual([]);
+    expect(toPublicState(s).takenFromDiscard["bot-1"]).toEqual([]);
+
+    s.phase = "turn_must_discard";
+    s.currentSeat = 0;
+    expect(toPrivateView(s, "a")?.blockedDiscardIds).toEqual([]);
+    expect(applyAction(s, { type: "DISCARD", instanceId: `${X}#1`, playerId: "a" }).ok).toBe(true);
+  });
+
+  it("allows the blocked card when discarding it leaves the hand mecari or nyaga", () => {
+    const s = lockedState();
+    s.players[0]!.hand = [...mecari, c(X, 1)];
+    expect(toPrivateView(s, "a")?.blockedDiscardIds).toEqual([]);
+    const r = applyAction(s, { type: "DISCARD", instanceId: `${X}#1`, playerId: "a" });
+    expect(r.ok).toBe(true);
+    expect(getWaitingHand(r.state.players[0]!.hand)?.type).toBe("mecari");
   });
 });

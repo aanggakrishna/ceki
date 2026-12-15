@@ -14,11 +14,13 @@ function SortableCard({
   selected,
   onSelect,
   group,
+  locked = false,
 }: {
   card: CardInstance;
   selected: boolean;
   onSelect: (id: string) => void;
   group?: { index: number; label: string };
+  locked?: boolean;
 }) {
   const baliName = useCardName();
   const {
@@ -40,10 +42,10 @@ function SortableCard({
     <div
       ref={setNodeRef} data-card-id={card.instanceId}
       style={style} data-group={group?.index}
-      className={`hand-card-wrap ${selected ? "is-selected" : ""}`}
+      className={`hand-card-wrap ${selected ? "is-selected" : ""} ${locked ? "is-locked" : ""}`}
       {...attributes}
       {...listeners}
-      aria-label={baliName(card.cardId)}
+      aria-label={locked ? `${baliName(card.cardId)}, belum boleh dibuang` : baliName(card.cardId)}
     >
       <CardView
         card={card}
@@ -52,6 +54,7 @@ function SortableCard({
         onClick={() => onSelect(card.instanceId)}
       />
       {group && <span className="meld-tag">{group.label} {group.index}</span>}
+      {locked && <span className="lock-tag" title="Belum boleh dibuang: kartu yang sama diambil pemain berikutnya" aria-hidden="true">🔒</span>}
     </div>
   );
 }
@@ -68,6 +71,8 @@ interface Props {
   melds: Meld[];
   discard: React.ReactNode;
   isDragging?: boolean;
+  /** Cards that may not be discarded yet (discard-take lock). */
+  blockedIds?: Set<string>;
 }
 
 export function Hand({
@@ -78,6 +83,7 @@ export function Hand({
   canDiscard,
   onDiscardSelected,
   ids, melds, discard, isDragging = false,
+  blockedIds,
 }: Props) {
   const baliName = useCardName();
   const groups = new Map(melds.flatMap((meld, i) => meld.cards.map(card =>
@@ -103,7 +109,7 @@ export function Hand({
               className="danger discard-selected-btn"
               onClick={onDiscardSelected}
             >
-              Buang
+              {blockedIds?.has(selectedId) ? "🔒 Terkunci" : "Buang"}
             </button>
           )}
         </div>
@@ -115,6 +121,7 @@ export function Hand({
                 card={card}
                 selected={selectedId === card.instanceId}
                 group={groups.get(card.instanceId)}
+                locked={blockedIds?.has(card.instanceId)}
                 onSelect={(id) => onSelect(selectedId === id ? null : id)}
               />
             ))}

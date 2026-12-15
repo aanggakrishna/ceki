@@ -104,6 +104,19 @@ export interface PublicGameState {
   revealedMelds: Record<string, RevealedMeld[] | null> | null;
   /** Card that completed the winning group. */
   winningCard: CardInstance | null;
+  /** Cards each player took from a discard pile and still holds. */
+  takenFromDiscard: Record<string, CardInstance[]>;
+}
+
+/**
+ * Created when `takerId` takes `ownerId`'s discard. The owner may not discard
+ * another card with the same `cardId` until the taker discards one, unless
+ * that discard leaves the owner nyaga or mecari.
+ */
+export interface DiscardLock {
+  ownerId: string;
+  takerId: string;
+  cardId: string;
 }
 
 /** Serializable meld for end-game UI. */
@@ -122,6 +135,10 @@ export interface PrivateView {
   observedStockDraw: { card: CardInstance; playerName: string } | null;
   canDeclareWin: boolean;
   waitingType: WaitingType | null;
+  /** Hand cards this player may not discard right now (see DiscardLock). */
+  blockedDiscardIds: string[];
+  /** Who holds the card behind each blocked cardId, for UI hints. */
+  discardLocks: Array<{ cardId: string; takerName: string }>;
 }
 
 export interface FullGameState {
@@ -152,6 +169,9 @@ export interface FullGameState {
   pauseRemainingTurnMs?: number | null;
   /** Card drawn to complete the winning group. */
   winningCard: CardInstance | null;
+  /** Optional so saves from before this rule still load. */
+  takenFromDiscard?: Record<string, CardInstance[]>;
+  discardLocks?: DiscardLock[];
 }
 
 export type GameAction =
