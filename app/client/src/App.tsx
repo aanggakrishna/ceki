@@ -325,17 +325,34 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
           <h2>Pemain ({ps.players.length}/{ps.maxPlayers})</h2>
           <ul className="player-list">
             {ps.players.map((p) => (
-              <li key={p.id}>
+              <li key={p.id} className={p.kind === "bot" ? "is-bot" : undefined}>
                 <span>
                   {p.name}
+                  {p.kind === "bot" ? " 🤖" : ""}
                   {p.id === online.playerId ? " (Anda)" : ""}
                 </span>
-                <span className="hint">
-                  {p.id === ps.ownerId ? "Owner" : "Player"}
-                </span>
+                {p.kind === "bot" && isOwner ? (
+                  <button
+                    type="button"
+                    className="secondary btn-compact player-remove-bot"
+                    onClick={() => online.removeBot(p.id)}
+                    aria-label={`Keluarkan ${p.name}`}
+                  >
+                    Keluarkan
+                  </button>
+                ) : (
+                  <span className="hint">
+                    {p.id === ps.ownerId ? "Owner" : p.kind === "bot" ? "Bot" : "Player"}
+                  </span>
+                )}
               </li>
             ))}
           </ul>
+          {isOwner && ps.players.length < ps.maxPlayers && (
+            <button type="button" className="secondary" onClick={online.addBot}>
+              + Tambah bot ({ps.maxPlayers - ps.players.length} kursi kosong)
+            </button>
+          )}
           {online.error && <p className="error-toast">{online.error}</p>}
           <div className="row">
             {isOwner && (
@@ -364,7 +381,8 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
             </button>
           </div>
           <p className="hint">
-            Owner bisa start mulai 2 pemain. Maksimal 5.
+            Owner bisa start mulai 2 pemain (bot ikut dihitung). Maksimal {ps.maxPlayers}.
+            {" "}Bot otomatis keluar saat ada pemain lain yang masuk.
           </p>
         </div>
         </main>
@@ -487,7 +505,8 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
                   <div className="public-room-info">
                     <strong>{r.roomName}</strong>
                     <span className="hint">
-                      Tuan rumah · {r.ownerName} · {r.playerCount}/{r.maxPlayers} pemain ·{" "}
+                      Tuan rumah · {r.ownerName} · {r.playerCount}/{r.maxPlayers} pemain
+                      {r.botCount ? ` + ${r.botCount} bot` : ""} ·{" "}
                       <code>{r.code}</code>
                     </span>
                   </div>

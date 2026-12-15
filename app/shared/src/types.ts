@@ -56,7 +56,9 @@ export interface PublicRoomInfo {
   code: string;
   roomName: string;
   ownerName: string;
+  /** Human players. Bots give up their seat when a human joins. */
   playerCount: number;
+  botCount?: number;
   maxPlayers: number;
   phase: GamePhase;
   dealStartedAt?: number;

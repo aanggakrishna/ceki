@@ -1424,7 +1424,11 @@ html.force-landscape-portrait .play-shell {
   margin-bottom: 0.4rem;
   display: flex;
   justify-content: space-between;
+  align-items: center;
+  gap: 8px;
 }
+.player-list li.is-bot { background: rgba(0, 0, 0, 0.12); border: 1px dashed rgba(232, 195, 106, 0.3); }
+.player-list .player-remove-bot { flex: none; min-height: 28px; padding: 3px 10px; font-size: .78rem; }
 
 .hint {
   font-size: 0.8rem;

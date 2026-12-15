@@ -5,6 +5,7 @@ import {
   startGame,
   createLobbyState,
   addPlayer,
+  removePlayer,
   isWinningHand,
   isCekiHand,
   autoPlayIdleTurn,
@@ -155,6 +156,15 @@ describe("engine", () => {
     const lobby = createLobbyState({ ownerId: "a", ownerName: "A" });
     const r = startGame(lobby);
     expect(r.ok).toBe(false);
+  });
+
+  it("passes room ownership to a human, never a bot", () => {
+    let s = createLobbyState({ ownerId: "a", ownerName: "A", seed: 1 });
+    s = addPlayer(s, { id: "bot:X:1", name: "Bot 1", kind: "bot" }).state;
+    s = addPlayer(s, { id: "b", name: "B" }).state;
+    s = removePlayer(s, "a").state;
+    expect(s.ownerId).toBe("b");
+    expect(s.players.map((p) => p.seat)).toEqual([0, 1]);
   });
 
   it("owner can start with 2+", () => {

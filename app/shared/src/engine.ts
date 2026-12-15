@@ -177,7 +177,8 @@ export function removePlayer(
     .map((p, i) => ({ ...p, seat: i }));
   delete s.discardPiles[playerId];
   if (s.ownerId === playerId && s.players[0]) {
-    s.ownerId = s.players[0].id;
+    // Bots cannot run a room, so hand ownership to a human when one is left.
+    s.ownerId = (s.players.find((p) => p.kind === "human") ?? s.players[0]).id;
   }
   return { ok: true, state: s };
 }

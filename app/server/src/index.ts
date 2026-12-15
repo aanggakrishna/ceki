@@ -9,6 +9,7 @@ import {
   addPlayer,
   applyAction,
   autoPlayIdleTurn,
+  botChooseAction,
   createLobbyState,
   pauseGame,
   removePlayer,
@@ -41,9 +42,75 @@ interface Room {
   startDeadlineAt: number | null;
   tableActionCooldownUntil: number;
   rematchRoomCode?: string;
+  /** Pending server-side bot move, if any. */
+  botTimer?: ReturnType<typeof setTimeout> | null;
 }
 
 const rooms = new Map<string, Room>();
+
+// Same pacing as offline bots so online clients can animate each step.
+const BOT_THINK_MS = 900;
+const BOT_BETWEEN_ACTIONS_MS = 1100;
+
+function humanCount(state: FullGameState): number {
+  return state.players.filter((p) => p.kind === "human").length;
+}
+
+/**
+ * Seat a human in a lobby. A bot gives up its seat for every human who joins,
+ * so bots only fill seats until real players arrive.
+ */
+function addHumanToLobby(room: Room, player: { id: string; name: string }) {
+  const bot = [...room.state.players].reverse().find((p) => p.kind === "bot");
+  if (bot) room.state = removePlayer(room.state, bot.id).state;
+  const added = addPlayer(room.state, { ...player, kind: "human" });
+  if (added.ok) room.state = added.state;
+  return added;
+}
+
+function clearBotTimer(room: Room): void {
+  if (room.botTimer != null) clearTimeout(room.botTimer);
+  room.botTimer = null;
+}
+
+/** Play one bot step (draw or discard) after a short delay, then chain via afterGameMutation. */
+function scheduleBot(io: Server, room: Room): void {
+  const s = room.state;
+  const current = s.players[s.currentSeat];
+  if (
+    room.botTimer != null ||
+    !current || current.kind !== "bot" ||
+    s.pausedById != null ||
+    (s.phase !== "turn_choose_source" && s.phase !== "turn_must_discard") ||
+    // Nobody is watching: leave the seat to the regular turn timer.
+    room.sockets.size === 0
+  ) {
+    return;
+  }
+  const step = `${s.currentSeat}:${s.phase}`;
+  const pace = s.phase === "turn_choose_source" ? BOT_THINK_MS : BOT_BETWEEN_ACTIONS_MS;
+  // The engine rejects moves until the deal and arrange phase is over.
+  const delay = Math.max(pace, (s.readyAt ?? 0) - Date.now() + BOT_THINK_MS);
+  room.botTimer = setTimeout(() => {
+    room.botTimer = null;
+    const st = room.state;
+    if (`${st.currentSeat}:${st.phase}` !== step || st.pausedById != null) {
+      scheduleBot(io, room);
+      return;
+    }
+    const bot = st.players[st.currentSeat]!;
+    const action = botChooseAction(st, bot.id);
+    if (!action) return;
+    const result = applyAction(st, action);
+    if (!result.ok) {
+      // The turn timer's auto-play still finishes this turn.
+      console.warn(`[room ${room.code}] bot ${bot.id} failed:`, result.error);
+      return;
+    }
+    room.state = result.state;
+    afterGameMutation(io, room);
+  }, delay);
+}
 
 function makeCode(): string {
   const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -61,7 +128,9 @@ function listPublicRooms(): PublicRoomInfo[] {
     const { state } = room;
     if (state.visibility !== "public") continue;
     if (state.phase !== "waiting") continue;
-    if (state.players.length >= state.maxPlayers) continue;
+    // Bot seats are open to humans, so only human seats count as taken.
+    const humans = humanCount(state);
+    if (humans >= state.maxPlayers) continue;
 
     const owner =
       state.players.find((p) => p.id === state.ownerId) ?? state.players[0];
@@ -69,7 +138,8 @@ function listPublicRooms(): PublicRoomInfo[] {
       code: room.code,
       roomName: state.roomName || owner?.name || room.code,
       ownerName: owner?.name ?? "—",
-      playerCount: state.players.length,
+      playerCount: humans,
+      botCount: state.players.length - humans,
       maxPlayers: state.maxPlayers,
       phase: state.phase,
     });
@@ -153,6 +223,8 @@ function armTurnTimer(io: Server, room: Room): void {
   room.turnTimer = setTimeout(() => {
     onTurnTimeout(io, room);
   }, delay);
+  // Every path that re-arms the turn timer also wakes a bot whose turn it is.
+  scheduleBot(io, room);
 }
 
 function onTurnTimeout(io: Server, room: Room): void {
@@ -298,9 +370,8 @@ io.on("connection", (socket) => {
     }
 
     if (!created && !nextRoom.state.players.some((p) => p.id === playerId)) {
-      const added = addPlayer(nextRoom.state, { id: playerId, name: player.name, kind: "human" });
+      const added = addHumanToLobby(nextRoom, { id: playerId, name: player.name });
       if (!added.ok) return ack?.({ ok: false, error: added.error });
-      nextRoom.state = added.state;
     }
     previousRoom.sockets.delete(socket.id);
     socket.leave(previousRoom.code);
@@ -335,9 +406,8 @@ io.on("connection", (socket) => {
     const player = previousRoom.state.players.find((p) => p.id === playerId);
     if (!player) return ack?.({ ok: false, error: "Pemain tidak ditemukan" });
     if (!nextRoom.state.players.some((p) => p.id === playerId)) {
-      const added = addPlayer(nextRoom.state, { id: playerId, name: player.name, kind: "human" });
+      const added = addHumanToLobby(nextRoom, { id: playerId, name: player.name });
       if (!added.ok) return ack?.({ ok: false, error: added.error });
-      nextRoom.state = added.state;
     }
     previousRoom.sockets.delete(socket.id);
     socket.leave(previousRoom.code);
@@ -438,12 +508,11 @@ io.on("connection", (socket) => {
         emitRoom(io, room);
         return;
       }
-      const added = addPlayer(room.state, { id: playerId, name, kind: "human" });
+      const added = addHumanToLobby(room, { id: playerId, name });
       if (!added.ok) {
         ack?.({ ok: false, error: added.error });
         return;
       }
-      room.state = added.state;
       detachSocketFromAllRooms(socket.id);
       room.sockets.set(socket.id, playerId);
       socket.leave(LOBBY_CHANNEL);
@@ -528,9 +597,46 @@ io.on("connection", (socket) => {
       return;
     }
     room.state = result.state;
-    count("online", room.state.players.map(p => p.id));
+    count("online", room.state.players.filter(p => p.kind === "human").map(p => p.id));
     ack?.({ ok: true });
     afterGameMutation(io, room);
+    broadcastLobby(io);
+  });
+
+  /** Owner fills an empty lobby seat with a bot. */
+  socket.on("room:add-bot", (_payload, ack?: (r: unknown) => void) => {
+    const room = findRoomBySocket(socket.id);
+    if (!room) return ack?.({ ok: false, error: "Not in a room" });
+    if (room.sockets.get(socket.id) !== room.state.ownerId) {
+      return ack?.({ ok: false, error: "Hanya owner yang bisa menambah bot" });
+    }
+    if (room.state.phase !== "waiting") return ack?.({ ok: false, error: "Permainan sudah dimulai" });
+    const taken = new Set(room.state.players.map((p) => p.name));
+    let n = 1;
+    while (taken.has(`Bot ${n}`)) n++;
+    // ":" is rejected by resolveClientId, so a human can never claim a bot id.
+    let id = `bot:${room.code}:${n}`;
+    for (let k = n; room.state.players.some((p) => p.id === id); k++) id = `bot:${room.code}:${n}:${k}`;
+    const added = addPlayer(room.state, { id, name: `Bot ${n}`, kind: "bot" });
+    if (!added.ok) return ack?.({ ok: false, error: added.error === "Room full" ? "Kursi sudah penuh" : added.error });
+    room.state = added.state;
+    ack?.({ ok: true });
+    emitRoom(io, room);
+    broadcastLobby(io);
+  });
+
+  socket.on("room:remove-bot", (payload: { playerId?: string }, ack?: (r: unknown) => void) => {
+    const room = findRoomBySocket(socket.id);
+    if (!room) return ack?.({ ok: false, error: "Not in a room" });
+    if (room.sockets.get(socket.id) !== room.state.ownerId) {
+      return ack?.({ ok: false, error: "Hanya owner yang bisa mengeluarkan bot" });
+    }
+    if (room.state.phase !== "waiting") return ack?.({ ok: false, error: "Permainan sudah dimulai" });
+    const bot = room.state.players.find((p) => p.id === payload?.playerId && p.kind === "bot");
+    if (!bot) return ack?.({ ok: false, error: "Bot tidak ditemukan" });
+    room.state = removePlayer(room.state, bot.id).state;
+    ack?.({ ok: true });
+    emitRoom(io, room);
     broadcastLobby(io);
   });
 
@@ -744,6 +850,7 @@ function leaveCurrentRoom(
       clearTurnTimer(room);
       clearPauseTimer(room);
       clearStartCountdown(room);
+      clearBotTimer(room);
       rooms.delete(room.code);
     }
     // Mid-game with 0 sockets: keep room in memory for rejoin (until process sleep)

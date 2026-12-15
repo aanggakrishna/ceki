@@ -294,6 +294,19 @@ export function useOnlineGame() {
     });
   }, []);
 
+  /** Owner only: fill an empty lobby seat with a bot. */
+  const addBot = useCallback(() => {
+    socketRef.current?.emit("room:add-bot", {}, (res: { ok: boolean; error?: string }) => {
+      setError(res?.ok ? null : res?.error ?? "Gagal menambah bot");
+    });
+  }, []);
+
+  const removeBot = useCallback((botId: string) => {
+    socketRef.current?.emit("room:remove-bot", { playerId: botId }, (res: { ok: boolean; error?: string }) => {
+      setError(res?.ok ? null : res?.error ?? "Gagal mengeluarkan bot");
+    });
+  }, []);
+
   const startRoom = useCallback(() => {
     socketRef.current?.emit(
       "room:start",
@@ -457,6 +470,8 @@ export function useOnlineGame() {
     joinRoom,
     rejoin,
     startRoom,
+    addBot,
+    removeBot,
     draw,
     discard,
     declareWin,
