@@ -243,6 +243,9 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
           onDeclineRematch={online.declineRematch}
           onPause={online.pause}
           onResume={online.resume}
+          onTableAction={online.sendTableAction}
+          tableActionNotice={online.tableActionNotice}
+          tableActionCooldownUntil={online.tableActionCooldownUntil}
           busy={!online.connected || online.rejoining}
           error={!online.connected || online.rejoining ? "Menghubungkan kembali ke meja…" : online.error}
         />

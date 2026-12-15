@@ -19,11 +19,13 @@ import {
   type FullGameState,
   type PublicRoomInfo,
   type RoomVisibility,
+  type TableActionKind,
 } from "@ceki/shared";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT ?? 3001);
 const LOBBY_CHANNEL = "lobby";
+const TABLE_ACTION_COOLDOWN_MS = 12_000;
 
 interface Room {
   code: string;
@@ -37,6 +39,7 @@ interface Room {
   pauseTimer: ReturnType<typeof setTimeout> | null;
   startTimer: ReturnType<typeof setInterval> | null;
   startDeadlineAt: number | null;
+  tableActionCooldownUntil: number;
   rematchRoomCode?: string;
 }
 
@@ -88,6 +91,7 @@ function emitRoom(io: Server, room: Room): void {
     const privateView = toPrivateView(room.state, playerId);
     io.to(socketId).emit("game:sync", {
       serverNow: Date.now(),
+      tableActionCooldownUntil: room.tableActionCooldownUntil,
       public: publicState,
       private: privateView,
       playerId,
@@ -285,6 +289,7 @@ io.on("connection", (socket) => {
         pauseTimer: null,
         startTimer: null,
         startDeadlineAt: null,
+        tableActionCooldownUntil: 0,
       };
       rooms.set(code, nextRoom);
       previousRoom.rematchRoomCode = code;
@@ -378,6 +383,7 @@ io.on("connection", (socket) => {
         pauseTimer: null,
         startTimer: null,
         startDeadlineAt: null,
+        tableActionCooldownUntil: 0,
       };
       rooms.set(code, room);
       count("rooms");
@@ -550,6 +556,32 @@ io.on("connection", (socket) => {
     clearPauseTimer(room);
     ack?.({ ok: true });
     afterGameMutation(io, room);
+  });
+
+  socket.on("game:table-action", (payload: { kind: TableActionKind }, ack?: (r: unknown) => void) => {
+    const room = findRoomBySocket(socket.id);
+    if (!room) return ack?.({ ok: false, error: "Tidak sedang di meja permainan." });
+    if (room.state.phase === "waiting" || room.state.phase === "ended") {
+      return ack?.({ ok: false, error: "Aksi hanya tersedia saat permainan berlangsung." });
+    }
+    const allowed: TableActionKind[] = ["shake", "coffee", "cigarette", "rice", "tingle"];
+    if (!allowed.includes(payload?.kind)) return ack?.({ ok: false, error: "Aksi tidak dikenal." });
+    const now = Date.now();
+    if (now < room.tableActionCooldownUntil) {
+      return ack?.({ ok: false, error: "Meja masih cooldown.", cooldownUntil: room.tableActionCooldownUntil });
+    }
+    const playerId = room.sockets.get(socket.id)!;
+    const player = room.state.players.find((item) => item.id === playerId);
+    if (!player) return ack?.({ ok: false, error: "Pemain tidak ditemukan di meja." });
+    room.tableActionCooldownUntil = now + TABLE_ACTION_COOLDOWN_MS;
+    io.to(room.code).emit("game:table-action-notice", {
+      id: `${now}-${Math.random().toString(36).slice(2, 8)}`,
+      kind: payload.kind,
+      playerName: player.name,
+      at: now,
+      cooldownUntil: room.tableActionCooldownUntil,
+    });
+    ack?.({ ok: true, cooldownUntil: room.tableActionCooldownUntil });
   });
 
   socket.on(

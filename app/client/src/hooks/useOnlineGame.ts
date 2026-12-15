@@ -6,6 +6,8 @@ import type {
   PublicGameState,
   PublicRoomInfo,
   RoomVisibility,
+  TableActionKind,
+  TableActionNotice,
 } from "@ceki/shared";
 import {
   clearOnlineSession,
@@ -16,6 +18,7 @@ import {
 
 type SyncPayload = {
   serverNow?: number;
+  tableActionCooldownUntil?: number;
   public: PublicGameState;
   private: PrivateView | null;
   playerId: string;
@@ -47,11 +50,18 @@ export function useOnlineGame() {
   const [rejoining, setRejoining] = useState(false);
   const [startCountdown, setStartCountdown] = useState<number | null>(null);
   const [rematchInvite, setRematchInvite] = useState<RematchInvite | null>(null);
+  const [tableActionNotice, setTableActionNotice] = useState<TableActionNotice | null>(null);
+  const [tableActionCooldownUntil, setTableActionCooldownUntil] = useState(0);
   const rejoinAttempted = useRef(false);
 
   const wireSocket = useCallback((socket: Socket) => {
     socket.on("cards:updated", updateCardNames);
     socket.on("room:rematch-invite", (invite: RematchInvite) => setRematchInvite(invite));
+    socket.on("game:table-action-notice", (notice: TableActionNotice) => {
+      const offset = Date.now() - notice.at;
+      setTableActionNotice({ ...notice, at: Date.now(), cooldownUntil: notice.cooldownUntil + offset });
+      setTableActionCooldownUntil(notice.cooldownUntil + offset);
+    });
     socket.on("connect", () => setConnected(true));
     socket.on("disconnect", () => {
       rejoinAttempted.current = false;
@@ -61,6 +71,7 @@ export function useOnlineGame() {
     socket.on("game:sync", (payload: SyncPayload) => {
       const offset = payload.serverNow ? Date.now() - payload.serverNow : 0;
       const state = payload.public;
+      setTableActionCooldownUntil(payload.tableActionCooldownUntil ? payload.tableActionCooldownUntil + offset : 0);
       setPublicState({
         ...state,
         readyAt: state.readyAt ? state.readyAt + offset : state.readyAt,
@@ -328,6 +339,22 @@ export function useOnlineGame() {
     );
   }, []);
 
+  const sendTableAction = useCallback((kind: TableActionKind): Promise<boolean> => {
+    const socket = socketRef.current;
+    if (!socket?.connected || rejoining) return Promise.resolve(false);
+    return new Promise((resolve) => {
+      socket.emit("game:table-action", { kind }, (res: { ok: boolean; error?: string; cooldownUntil?: number }) => {
+        if (!res?.ok) {
+          setError(res?.error ?? "Aksi belum bisa digunakan.");
+          resolve(false);
+          return;
+        }
+        setError(null);
+        resolve(true);
+      });
+    });
+  }, [rejoining]);
+
   const pause = useCallback(() => {
     if (!socketRef.current?.connected || rejoining) return;
     socketRef.current.emit("game:pause", {}, (res: { ok: boolean; error?: string }) => {
@@ -433,6 +460,9 @@ export function useOnlineGame() {
     draw,
     discard,
     declareWin,
+    sendTableAction,
+    tableActionNotice,
+    tableActionCooldownUntil,
     pause,
     resume,
     rematchInvite,

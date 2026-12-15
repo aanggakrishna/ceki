@@ -27,6 +27,8 @@ import type {
   PrivateView,
   PublicGameState,
   RevealedMeld,
+  TableActionKind,
+  TableActionNotice,
   WaitingType,
 } from "@ceki/shared";
 import { CardView } from "./CardView";
@@ -65,6 +67,9 @@ interface Props {
   onDeclineRematch?: () => void;
   onPause: () => void;
   onResume: () => void;
+  onTableAction?: (kind: TableActionKind) => boolean | Promise<boolean>;
+  tableActionNotice?: TableActionNotice | null;
+  tableActionCooldownUntil?: number;
   error?: string | null;
   busy?: boolean;
   setBeforeAction?: (
@@ -208,6 +213,7 @@ function OpponentSeat({
       className={`seat seat-wide ${active ? "active" : ""} ${isWinner ? "winner" : ""}`}
     >
       {discard}
+      <div className="seat-details">
       <div className="name">
         {player.name}
         {player.kind === "bot" ? " 🤖" : ""}
@@ -229,6 +235,7 @@ function OpponentSeat({
               <CardView key={i} faceDown className="mini" />
             ))}
       </div>
+      </div>
     </div>
   );
 }
@@ -249,11 +256,59 @@ export function GameTable({
   onDeclineRematch,
   onPause,
   onResume,
+  onTableAction,
+  tableActionNotice,
+  tableActionCooldownUntil = 0,
   error,
   busy,
   setBeforeAction,
 }: Props) {
   const [now, setNow] = useState(() => Date.now());
+  const [actionMenuOpen, setActionMenuOpen] = useState(false);
+  const [actionNow, setActionNow] = useState(() => Date.now());
+  const [localActionCooldownUntil, setLocalActionCooldownUntil] = useState(0);
+  const [localActionNotice, setLocalActionNotice] = useState<TableActionNotice | null>(null);
+  const [visibleActionNotice, setVisibleActionNotice] = useState<TableActionNotice | null>(null);
+  const lastActionAt = useRef(0);
+  const actionCooldownLeft = Math.max(0, Math.ceil(((tableActionCooldownUntil || localActionCooldownUntil) - actionNow) / 1000));
+  const activeActionNotice = tableActionNotice ?? localActionNotice;
+  const actionCopy: Record<TableActionKind, { icon: string; title: string; line: string }> = {
+    shake: { icon: "〰️", title: "Goncangkan meja", line: "Waduh, mejanya bergoyang!" },
+    coffee: { icon: "☕", title: "Nitip kopi", line: "Ada yang nitip kopi untuk meja!" },
+    cigarette: { icon: "🚬", title: "Nitip rokok", line: "Rokoknya datang, jangan lupa santai!" },
+    rice: { icon: "🍚", title: "Nitip nasi", line: "Nasi hangat datang untuk pemain!" },
+    tingle: { icon: "🦵", title: "Kesemutan", line: "Aduh, kaki kesemutan! Goyang dulu sebentar." },
+  };
+  useEffect(() => {
+    const expiresAt = tableActionCooldownUntil || localActionCooldownUntil;
+    if (!expiresAt || expiresAt <= Date.now()) return;
+    const timer = window.setInterval(() => {
+      const current = Date.now();
+      setActionNow(current);
+      if (current >= expiresAt) window.clearInterval(timer);
+    }, 250);
+    return () => window.clearInterval(timer);
+  }, [tableActionCooldownUntil, localActionCooldownUntil]);
+  useEffect(() => {
+    if (!activeActionNotice) return;
+    setVisibleActionNotice(activeActionNotice);
+    const timer = window.setTimeout(() => setVisibleActionNotice((current) => current?.id === activeActionNotice.id ? null : current), 3000);
+    return () => window.clearTimeout(timer);
+  }, [activeActionNotice?.id]);
+  async function triggerTableAction(kind: TableActionKind) {
+    if (actionCooldownLeft > 0 || ended || busy) return;
+    if (onTableAction) {
+      const accepted = await onTableAction(kind);
+      if (accepted) setActionMenuOpen(false);
+      return;
+    }
+    const at = Date.now();
+    if (at < lastActionAt.current) return;
+    lastActionAt.current = at + 12_000;
+    setLocalActionCooldownUntil(lastActionAt.current);
+    setLocalActionNotice({ id: `local-${at}`, kind, playerName: me?.name ?? "Anda", at, cooldownUntil: lastActionAt.current });
+    setActionMenuOpen(false);
+  }
   const ready = publicState.readyAt ?? 0;
   const steps = publicState.players.length * 4;
   const firstPacket = ready - ARRANGE_MS - steps * PACKET_MS;
@@ -710,6 +765,11 @@ export function GameTable({
       </div>}
       <FlyingCard fly={fly} onDone={onFlyDone} />
 
+      {visibleActionNotice && <div className={`table-action-popup ${visibleActionNotice.kind === "shake" ? "is-shake-popup" : ""}`} role="status" aria-live="polite">
+        <span aria-hidden="true">{actionCopy[visibleActionNotice.kind].icon}</span>
+        <div><strong>{actionCopy[visibleActionNotice.kind].line}</strong><small>{visibleActionNotice.playerName} · aksi meja</small></div>
+      </div>}
+
       <div className="status-bar">
         {!ended && !dealing && privateView && <GameGuide melds={melds} waiting={activeWait} />}
         {preparing && !dealing && <div className="arrange-countdown" role="status">Susun kartu · {Math.ceil((ready-now)/1000)} dtk</div>}
@@ -736,7 +796,46 @@ export function GameTable({
         onDragStart={handleDragStart}
         onDragEnd={handleDragEnd}
       >
-        <div className="table">
+        <div className={`table ${visibleActionNotice?.kind === "shake" ? "table-action-shake" : ""}`}>
+          {visibleActionNotice?.kind === "cigarette" && <div key={visibleActionNotice.id} className="table-smoke-effect" aria-hidden="true">
+            {Array.from({ length: 8 }, (_, i) => <i key={i} style={{
+              top: `${12 + (i * 13) % 65}%`,
+              animationDelay: `${i * .12}s`,
+              width: `${32 + (i % 3) * 12}%`,
+            }} />)}
+          </div>}
+          {visibleActionNotice?.kind === "tingle" && <div key={visibleActionNotice.id} className="table-ants-effect" aria-hidden="true">
+            {Array.from({ length: 14 }, (_, i) => <span className={`table-ant ant-path-${i % 3}`} key={i} style={{
+              left: `${8 + (i * 23) % 80}%`, top: `${10 + (i * 17) % 75}%`,
+              animationDelay: `${-(i % 5) * .22}s`,
+            }}>
+              <svg viewBox="0 0 40 48" fill="none">
+                <g className="ant-legs" stroke="#21170f" strokeWidth="2.3" strokeLinecap="round">
+                  <path d="M17 19 8 13 4 17 M16 25 6 25 2 29 M17 30 8 36 5 41 M23 19 32 13 36 17 M24 25 34 25 38 29 M23 30 32 36 35 41" />
+                </g>
+                <path d="M17 9 12 3 M23 9 28 3" stroke="#21170f" strokeWidth="2" strokeLinecap="round" />
+                <ellipse cx="20" cy="34" rx="7" ry="10" fill="#21170f" />
+                <ellipse cx="20" cy="22" rx="4.8" ry="6" fill="#38261a" />
+                <circle cx="20" cy="12" r="6.5" fill="#21170f" />
+                <circle cx="17.5" cy="10.5" r="1.2" fill="#e9d7b7" />
+                <circle cx="22.5" cy="10.5" r="1.2" fill="#e9d7b7" />
+              </svg>
+            </span>)}
+          </div>}
+          {!ended && <div className="table-action-launcher">
+            {actionMenuOpen && <div className="table-action-menu" role="menu" aria-label="Aksi meja">
+              {(Object.keys(actionCopy) as TableActionKind[]).map((kind) => <button key={kind} type="button" role="menuitem"
+                disabled={actionCooldownLeft > 0 || Boolean(busy)} onClick={() => void triggerTableAction(kind)}>
+                <span aria-hidden="true">{actionCopy[kind].icon}</span><span>{actionCopy[kind].title}</span>
+              </button>)}
+              {actionCooldownLeft > 0 && <small>Bisa dipakai lagi dalam {actionCooldownLeft} dtk</small>}
+            </div>}
+            <button type="button" className="secondary btn-compact table-action-trigger" aria-expanded={actionMenuOpen}
+              aria-label={actionMenuOpen ? "Tutup aksi meja" : "Buka aksi meja"}
+              onClick={() => setActionMenuOpen((open) => !open)}>
+              ✨ Aksi{actionCooldownLeft > 0 ? ` · ${actionCooldownLeft}s` : ""}
+            </button>
+          </div>}
           {paused && <div className="pause-overlay" role="dialog" aria-modal="true" aria-label="Permainan dijeda">
             <div className="pause-card">
               <span className="pause-kicker">PERMAINAN DIJEDA</span>

@@ -38,6 +38,15 @@ export type GamePhase =
   | "ended";
 
 export type DrawSource = "stock" | "discard";
+
+export type TableActionKind = "shake" | "coffee" | "cigarette" | "rice" | "tingle";
+export type TableActionNotice = {
+  id: string;
+  kind: TableActionKind;
+  playerName: string;
+  at: number;
+  cooldownUntil: number;
+};
 export type WaitingType = "mecari" | "nyaga";
 
 export type RoomVisibility = "public" | "private";
