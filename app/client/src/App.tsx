@@ -14,6 +14,7 @@ import { PageBackButton } from "./components/PageBackButton";
 import { AdSpace } from "./components/AdSpace";
 import { CardView } from "./components/CardView";
 import { SplashIntro } from "./components/SplashIntro";
+import { getBrowserValue, setBrowserValue } from "./lib/browserStorage";
 import { useOfflineGame } from "./hooks/useOfflineGame";
 import { useOnlineGame, type FriendGameInvite } from "./hooks/useOnlineGame";
 import {
@@ -54,11 +55,14 @@ function isScreen(value: string | null): value is Screen {
 
 function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
   const [sharedProfileCode, setSharedProfileCode] = useState<string | null>(() => getProfileCodeFromUrl());
-  const [screen, setScreenState] = useState<Screen>(() => getProfileCodeFromUrl() ? "shared-profile" : isScreen(sessionStorage.getItem("ceki-last-screen")) ? sessionStorage.getItem("ceki-last-screen") as Screen : "home");
+  const [screen, setScreenState] = useState<Screen>(() => {
+    const savedScreen = getBrowserValue("ceki-last-screen", "session");
+    return getProfileCodeFromUrl() ? "shared-profile" : isScreen(savedScreen) ? savedScreen : "home";
+  });
   const [profileSetupOpen, setProfileSetupOpen] = useState(false);
   const setScreen = useCallback((next: Screen) => {
     setScreenState(next);
-    sessionStorage.setItem("ceki-last-screen", next);
+    setBrowserValue("ceki-last-screen", next, "session");
     if (next !== "shared-profile" && getProfileCodeFromUrl()) {
       const url = new URL(window.location.href);
       url.searchParams.delete("profile");
@@ -70,7 +74,7 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
   const [unreadNotifications, setUnreadNotifications] = useState(0);
   const [accountPromptVersion, setAccountPromptVersion] = useState(0);
   const [name, setName] = useState(
-    () => localStorage.getItem("ceki-name") || "Pemain"
+    () => getBrowserValue("ceki-name") || "Pemain"
   );
   useEffect(() => {
     const client = supabase;
@@ -98,7 +102,7 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
         const { data, error } = await client.rpc("claim_daily_checkin");
         const reward = data?.[0];
         if (!error && reward?.claimed) {
-          localStorage.setItem("ceki-daily-reward-notice", `Hadiah login harian +${reward.points_awarded} poin · streak ${reward.current_streak} hari.`);
+          setBrowserValue("ceki-daily-reward-notice", `Hadiah login harian +${reward.points_awarded} poin · streak ${reward.current_streak} hari.`);
         }
       }
       const { data: notifications } = await client.rpc("get_my_notifications");
@@ -186,7 +190,7 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
 
   const saveName = useCallback((n: string) => {
     setName(n);
-    localStorage.setItem("ceki-name", n);
+    setBrowserValue("ceki-name", n);
   }, []);
 
   useEffect(() => {
@@ -1088,7 +1092,7 @@ function TutorialOverlay({ onClose }: { onClose: () => void }) {
 export default function App() {
   const [tutorialOpen, setTutorialOpen] = useState(false);
   const [splashPhase, setSplashPhase] = useState<"opening" | "closing" | null>(() => {
-    const lastScreen = sessionStorage.getItem("ceki-last-screen");
+    const lastScreen = getBrowserValue("ceki-last-screen", "session");
     const isLandingLaunch = window.location.pathname === "/" && !getRoomCodeFromUrl() && !getProfileCodeFromUrl();
     const isHomeLaunch = !lastScreen || lastScreen === "home";
     const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -1107,7 +1111,7 @@ export default function App() {
     };
   }, [splashPhase]);
   const closeTutorial = useCallback(() => {
-    localStorage.setItem("ceki-tutorial-seen", "true");
+    setBrowserValue("ceki-tutorial-seen", "true");
     setTutorialOpen(false);
   }, []);
   return <><AppContent onOpenTutorial={() => setTutorialOpen(true)} />{tutorialOpen && <TutorialOverlay onClose={closeTutorial} />}{splashPhase && <SplashIntro exiting={splashPhase === "closing"} />}</>;

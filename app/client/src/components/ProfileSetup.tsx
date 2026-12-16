@@ -1,10 +1,14 @@
 import { useState } from "react";
 import { AVATAR_STYLES, randomAvatarSeed, type AvatarStyleId } from "../lib/avatars";
 import { supabase } from "../lib/supabase";
+import { getBrowserValue } from "../lib/browserStorage";
 import { PlayerAvatar } from "./PlayerAvatar";
 
 export function ProfileSetup({ onComplete }: { onComplete: (name: string) => void }) {
-  const [name, setName] = useState(() => localStorage.getItem("ceki-name") === "Pemain" ? "" : localStorage.getItem("ceki-name") || "");
+  const [name, setName] = useState(() => {
+    const savedName = getBrowserValue("ceki-name");
+    return savedName === "Pemain" ? "" : savedName || "";
+  });
   const [style, setStyle] = useState<AvatarStyleId>("lorelei-neutral");
   const [seed] = useState(randomAvatarSeed);
   const [busy, setBusy] = useState(false);

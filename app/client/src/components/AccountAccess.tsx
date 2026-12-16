@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { User } from "@supabase/supabase-js";
 import { ensureSupabaseSession, supabase } from "../lib/supabase";
+import { getBrowserValue, removeBrowserValue, setBrowserValue } from "../lib/browserStorage";
 import { GoogleLogoIcon, XIcon } from "@phosphor-icons/react";
 
 export function AccountAccess({ onOpenProfile, openRequest = 0, hideTrigger = false }: { onOpenProfile?: () => void; openRequest?: number; hideTrigger?: boolean }) {
@@ -26,8 +27,8 @@ export function AccountAccess({ onOpenProfile, openRequest = 0, hideTrigger = fa
     const syncUser = (nextUser: User | null) => {
       setUser(nextUser);
       const linkedAccount = Boolean(nextUser && (!nextUser.is_anonymous || nextUser.email || nextUser.identities?.length));
-      if (linkedAccount && sessionStorage.getItem("ceki-open-profile-after-auth") === "1") {
-        sessionStorage.removeItem("ceki-open-profile-after-auth");
+      if (linkedAccount && getBrowserValue("ceki-open-profile-after-auth", "session") === "1") {
+        removeBrowserValue("ceki-open-profile-after-auth", "session");
         onOpenProfileRef.current?.();
       }
     };
@@ -48,7 +49,7 @@ export function AccountAccess({ onOpenProfile, openRequest = 0, hideTrigger = fa
     if (!client) return;
     setSocialBusy(true);
     setNotice(null);
-    sessionStorage.setItem("ceki-open-profile-after-auth", "1");
+    setBrowserValue("ceki-open-profile-after-auth", "1", "session");
     try {
       let result;
       if (mode === "save") {
@@ -63,7 +64,7 @@ export function AccountAccess({ onOpenProfile, openRequest = 0, hideTrigger = fa
       }
       if (result.error) throw result.error;
     } catch (error) {
-      sessionStorage.removeItem("ceki-open-profile-after-auth");
+      removeBrowserValue("ceki-open-profile-after-auth", "session");
       setSocialBusy(false);
       setNotice(error instanceof Error ? error.message : "Tidak dapat memulai login Google.");
     }

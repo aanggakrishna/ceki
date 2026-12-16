@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import type { User } from "@supabase/supabase-js";
 import { supabase } from "../lib/supabase";
+import { getBrowserValue, removeBrowserValue, setBrowserValue } from "../lib/browserStorage";
 import { AVATAR_STYLES, randomAvatarSeed, type AvatarStyleId } from "../lib/avatars";
 import { PlayerAvatar } from "./PlayerAvatar";
 import { PageBackButton } from "./PageBackButton";
@@ -32,8 +33,8 @@ const PROFILE_TABS: { id: ProfileTab; label: string; Icon: typeof UserIcon }[] =
 export function ProfilePage({ onClose, onNameChange }: { onClose: () => void; onNameChange: (name: string) => void }) {
   const [user, setUser] = useState<User | null>(null);
   const [playerCode, setPlayerCode] = useState<string | null>(null);
-  const [playerName, setPlayerName] = useState(() => localStorage.getItem("ceki-name") || "Pemain");
-  const [nameDraft, setNameDraft] = useState(() => localStorage.getItem("ceki-name") || "Pemain");
+  const [playerName, setPlayerName] = useState(() => getBrowserValue("ceki-name") || "Pemain");
+  const [nameDraft, setNameDraft] = useState(() => getBrowserValue("ceki-name") || "Pemain");
   const [savingName, setSavingName] = useState(false);
   const [profileNotice, setProfileNotice] = useState<string | null>(null);
   const [codeCopied, setCodeCopied] = useState(false);
@@ -81,10 +82,10 @@ export function ProfilePage({ onClose, onNameChange }: { onClose: () => void; on
         return;
       }
       setUser(authData.user);
-      const dailyNotice = localStorage.getItem("ceki-daily-reward-notice");
+      const dailyNotice = getBrowserValue("ceki-daily-reward-notice");
       if (dailyNotice) {
         setProfileNotice(dailyNotice);
-        localStorage.removeItem("ceki-daily-reward-notice");
+        removeBrowserValue("ceki-daily-reward-notice");
       }
       const [history, summary] = await Promise.all([
         supabase.from("game_history")
@@ -102,14 +103,14 @@ export function ProfilePage({ onClose, onNameChange }: { onClose: () => void; on
       ]);
       if (!alive) return;
       if (!playerProfile.error && playerProfile.data) {
-        const savedName = playerProfile.data.display_name || localStorage.getItem("ceki-name") || "Pemain";
+        const savedName = playerProfile.data.display_name || getBrowserValue("ceki-name") || "Pemain";
         const savedAvatarStyle = playerProfile.data.avatar_style;
         setPlayerCode(playerProfile.data.player_code);
         setAvatarStyle(AVATAR_STYLES.some((style) => style.id === savedAvatarStyle) ? savedAvatarStyle as AvatarStyleId : "lorelei-neutral");
         setAvatarSeed(playerProfile.data.avatar_seed || "ceki-player");
         setPlayerName(savedName);
         setNameDraft(savedName);
-        localStorage.setItem("ceki-name", savedName);
+        setBrowserValue("ceki-name", savedName);
         onNameChange(savedName);
       } else if (playerProfile.error) {
         setProfileNotice(playerProfile.error.code === "42703" || playerProfile.error.code === "PGRST204"
@@ -165,7 +166,7 @@ export function ProfilePage({ onClose, onNameChange }: { onClose: () => void; on
     }
     setPlayerName(normalizedName);
     setNameDraft(normalizedName);
-    localStorage.setItem("ceki-name", normalizedName);
+    setBrowserValue("ceki-name", normalizedName);
     onNameChange(normalizedName);
     setProfileNotice("Nama pemain berhasil disimpan.");
   };
