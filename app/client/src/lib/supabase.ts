@@ -1,8 +1,19 @@
 import { createClient, type Session } from "@supabase/supabase-js";
 import { supabaseAuthStorage } from "./browserStorage";
 
-const url = import.meta.env.VITE_SUPABASE_URL?.trim();
-const publishableKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY?.trim()
+declare global {
+  interface Window {
+    __CEKI_RUNTIME_CONFIG__?: {
+      supabaseUrl?: string;
+      supabasePublishableKey?: string;
+    };
+  }
+}
+
+const runtimeConfig = typeof window === "undefined" ? undefined : window.__CEKI_RUNTIME_CONFIG__;
+const url = runtimeConfig?.supabaseUrl?.trim() || import.meta.env.VITE_SUPABASE_URL?.trim();
+const publishableKey = runtimeConfig?.supabasePublishableKey?.trim()
+  || import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY?.trim()
   || import.meta.env.VITE_SUPABASE_ANON_KEY?.trim();
 
 export const supabase = url && publishableKey

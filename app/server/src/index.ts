@@ -362,6 +362,14 @@ app.get("/api/rooms", (_req, res) => {
 
 app.use("/admin", (_req, res, next) => { res.set("X-Robots-Tag", "noindex"); next(); });
 const clientDist = join(__dirname, "../../client/dist");
+app.get("/api/runtime-config", (_req, res) => {
+  const supabaseUrl = process.env.VITE_SUPABASE_URL?.trim() || process.env.SUPABASE_URL?.trim() || "";
+  const supabasePublishableKey = process.env.VITE_SUPABASE_PUBLISHABLE_KEY?.trim()
+    || process.env.VITE_SUPABASE_ANON_KEY?.trim()
+    || "";
+  res.setHeader("Cache-Control", "no-store");
+  res.json({ supabaseUrl, supabasePublishableKey });
+});
 function escapeHtml(value: string): string {
   return value.replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]!);
 }
@@ -414,15 +422,16 @@ app.get("*", async (req, res, next) => {
   }
   res.setHeader("Cache-Control", "no-cache, must-revalidate");
   res.sendFile(join(clientDist, "index.html"), (err) => {
-    if (err) next();
+    if (err) next(err);
   });
 });
 
 const httpServer = createServer(app);
-const allowedOrigins = (process.env.CEKI_ALLOWED_ORIGINS ?? "")
+const configuredOrigins = (process.env.CEKI_ALLOWED_ORIGINS ?? "")
   .split(",")
   .map((origin) => origin.trim())
   .filter(Boolean);
+const allowedOrigins: string | string[] = configuredOrigins.includes("*") ? "*" : configuredOrigins;
 const io = new Server(httpServer, {
   cors: { origin: allowedOrigins.length ? allowedOrigins : "*" },
 });
