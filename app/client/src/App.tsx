@@ -740,7 +740,7 @@ const TUTORIAL_SLIDES = [
   {
     eyebrow: "SAATNYA MENANG",
     title: "Tunggu bukaan kocokan",
-    body: "Bukaan sendiri atau lawan bisa membuatmu menang. Hanya pemain nyaga yang dapat melihat bukaan lawan selama ronde.",
+    body: "Bukaan sendiri atau lawan bisa membuatmu menang. Pemain mecari dan nyaga dapat melihat bukaan lawan selama ronde.",
     visual: "win",
     note: "Ngandang bernilai 2 poin jika kamu membuka sendiri pelengkap soca. Ngambah bernilai 1 poin.",
   },

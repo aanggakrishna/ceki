@@ -591,7 +591,7 @@ export function toPrivateView(
       state.phase === "turn_must_discard" &&
       state.drawSource === "stock" &&
       state.currentSeat !== p.seat &&
-      getWaitingHand(p.hand)?.type === "nyaga" &&
+      getWaitingHand(p.hand) != null &&
       state.drawnCard
         ? {
             card: { ...state.drawnCard },

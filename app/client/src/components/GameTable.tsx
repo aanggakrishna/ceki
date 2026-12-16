@@ -684,8 +684,7 @@ export function GameTable({
     const owner = publicState.players.find(p => p.id === id)?.name ?? "pemain";
     const canTakeThis = Boolean(canTake && previous?.id === id && card?.instanceId === latestDiscard?.instanceId);
     const selectDiscard = () => {
-      if (canTakeThis) void onDraw("discard", id);
-      else inspect(id);
+      inspect(id);
     };
     const display = <div className="seat-discard">
       <button type="button" className={`seat-pile ${canTakeThis ? "can-take" : ""}`} onClick={selectDiscard}
@@ -879,7 +878,7 @@ export function GameTable({
           {privateView?.observedStockDraw && !ended && (
             <div className="nyaga-cut-in-peek" role="status">
               <div>
-                <strong>NYAGA · KARTU DECK TERBUKA</strong>
+                <strong>BUKAAN DECK · MECARI / NYAGA</strong>
                 <span>{privateView.observedStockDraw.playerName} mengambil kartu ini</span>
               </div>
               <CardView card={privateView.observedStockDraw.card} className="nyaga-peek-card" />
@@ -985,7 +984,7 @@ export function GameTable({
             <h2>{winner?.name} melihat kartu yang dibutuhkan</h2>
             <CardView card={publicState.winningCard!} className="win-reveal-art" />
             <strong className="win-reveal-card-name">{baliName(publicState.winningCard!.cardId)}</strong>
-            <p>{current?.name} mengambil kartu ini dari deck. Nyaga langsung menang.</p>
+            <p>{current?.name} mengambil kartu ini dari deck. Mecari atau nyaga langsung menang.</p>
             <span className="win-reveal-countdown">Hasil dalam {winRevealUntil == null ? 3 : Math.max(1, Math.ceil((winRevealUntil - winRevealNow) / 1000))}…</span>
           </div>
         </div>

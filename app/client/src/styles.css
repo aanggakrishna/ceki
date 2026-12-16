@@ -484,8 +484,9 @@ html.force-landscape-portrait .play-shell {
   .discard-modal>header { padding:8px 11px; }
   .discard-player-list { gap:6px; padding:7px; }
   .discard-player-row { padding:7px; }
-  .discard-small-cards { gap:4px; }
-  .discard-small-card-art { width:15px; height:33px; }
+  .discard-history .discard-small-cards { grid-template-columns:repeat(auto-fill,minmax(42px,1fr)); gap:12px 5px; }
+  .discard-history .discard-small-card { width:42px; min-height:92px; }
+  .discard-history .discard-small-card-art { width:42px; height:92px; }
   .discard-modal>footer { padding:7px 10px; font-size:.58rem; }
 }
 
@@ -2085,8 +2086,13 @@ button:focus-visible, input:focus-visible, select:focus-visible, .hand-card-wrap
 .discard-history { background:none; width:min(760px,96vw); padding:0; border:0; max-height:92dvh; }
 .discard-history::backdrop { background:#02110fd9; }
 .discard-history .discard-modal { max-height:90dvh; }
-.discard-history .discard-small-card-art { width:28px; height:60px; touch-action:pan-y; }
-.discard-history .discard-small-cards { row-gap:14px; padding-bottom:10px; }
+.discard-history .discard-small-cards {
+  display:grid; grid-template-columns:repeat(auto-fill,minmax(58px,1fr));
+  justify-items:center; align-items:start; gap:14px 8px; padding:8px 8px 14px;
+}
+.discard-history .discard-small-card { width:58px; min-height:126px; }
+.discard-history .discard-small-card-art { width:58px; height:126px; touch-action:pan-y; }
+.discard-history .discard-small-card small { bottom:-12px; font-size:.56rem; }
 .discard-history .discard-player-heading { overflow-wrap:anywhere; }
 .live-discards { display:none; }
 .slot-top-right .seat-discard { float:left; margin:2px 9px 5px 4px; }
@@ -2261,11 +2267,33 @@ button:focus-visible, input:focus-visible, select:focus-visible, .hand-card-wrap
 .taken-card-preview strong { font-size:.8rem; }
 .taken-card-preview small { font-size:.66rem; opacity:.75; }
 @keyframes taken-preview-in { from { opacity:0; } to { opacity:1; } }
+.taken-cards-open { flex:none; padding:3px 7px; border:1px solid rgba(232,195,106,.32); border-radius:999px; color:var(--cream); background:rgba(232,195,106,.1); box-shadow:none; font-size:clamp(8px,.8vw,10px); line-height:1.2; white-space:nowrap; }
+.taken-cards-modal-backdrop { position:fixed; inset:0; z-index:1200; display:grid; place-items:center; padding:clamp(12px,3vw,32px); background:rgba(2,10,8,.78); backdrop-filter:blur(7px); animation:taken-preview-in .14s ease-out both; }
+.taken-cards-modal { width:min(900px,100%); max-height:min(86dvh,860px); display:flex; flex-direction:column; overflow:hidden; border:1px solid rgba(232,195,106,.52); border-radius:20px; color:var(--cream); background:linear-gradient(145deg,#18382b,#0b211a); box-shadow:0 24px 80px rgba(0,0,0,.58); }
+.taken-cards-modal>header { flex:none; display:flex; align-items:center; justify-content:space-between; gap:16px; padding:18px 22px; border-bottom:1px solid rgba(255,255,255,.1); }
+.taken-cards-modal>header span { color:var(--ok); font-size:.65rem; font-weight:850; letter-spacing:.16em; }
+.taken-cards-modal>header h2 { margin:3px 0 0; color:#fff6df; font-size:clamp(1.05rem,2.8vw,1.5rem); }
+.taken-cards-modal>header p { margin:3px 0 0; color:var(--muted); font-size:.78rem; }
+.taken-cards-close { flex:none; width:40px; height:40px; padding:0; border:1px solid rgba(255,255,255,.12); border-radius:50%; color:var(--cream); background:rgba(255,255,255,.08); box-shadow:none; font-size:1.65rem; line-height:1; }
+.taken-cards-modal-list { display:grid; grid-template-columns:repeat(auto-fill,minmax(100px,1fr)); align-content:start; justify-items:center; gap:18px 14px; overflow:auto; overscroll-behavior:contain; padding:22px; }
+.taken-cards-modal-card { display:flex; flex-direction:column; align-items:center; gap:6px; min-width:0; text-align:center; }
+.taken-cards-large-card { display:block; width:clamp(72px,9vw,112px); height:auto; aspect-ratio:1 / 2.16; border-radius:8px; box-shadow:0 8px 20px rgba(0,0,0,.35); }
+.taken-cards-modal-card strong { max-width:120px; color:#fff3d3; font-size:.78rem; overflow-wrap:anywhere; }
+.taken-cards-modal-card small { color:var(--muted); font-size:.62rem; }
+.taken-cards-modal>footer { flex:none; display:flex; justify-content:flex-end; padding:12px 18px; border-top:1px solid rgba(255,255,255,.1); }
+.taken-cards-modal>footer button { padding:.5rem .9rem; }
 /* Narrow seats: overlap the taken cards so several still fit. */
 @media (max-width:520px) {
   .taken-cards { gap:3px; }
   .taken-cards-label { display:none; }
   .taken-card + .taken-card { margin-left:-7px; }
+  .taken-cards-open { font-size:8px; padding:3px 5px; }
+  .taken-cards-modal-backdrop { padding:8px; }
+  .taken-cards-modal { max-height:90dvh; border-radius:14px; }
+  .taken-cards-modal>header { padding:12px 14px; }
+  .taken-cards-modal-list { grid-template-columns:repeat(auto-fill,minmax(76px,1fr)); gap:14px 8px; padding:14px 9px; }
+  .taken-cards-large-card { width:clamp(56px,18vw,78px); }
+  .taken-cards-modal-card strong { max-width:82px; font-size:.68rem; }
 }
 /* Short screens hide the face-down fan but keep the taken cards visible. */
 @media (max-height:650px) {

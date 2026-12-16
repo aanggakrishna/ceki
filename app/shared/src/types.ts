@@ -133,7 +133,7 @@ export interface RevealedMeld {
 export interface PrivateView {
   hand: CardInstance[];
   drawnCard: CardInstance | null;
-  /** Stock card visible only to other players currently nyaga. */
+  /** Stock card visible to other players currently mecari or nyaga. */
   observedStockDraw: { card: CardInstance; playerName: string } | null;
   canDeclareWin: boolean;
   waitingType: WaitingType | null;
