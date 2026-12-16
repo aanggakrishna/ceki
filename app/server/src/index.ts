@@ -1,10 +1,19 @@
-import { catalog, count, management } from "./admin.js";
+import { catalog, count, initializeAdminStorage, management } from "./admin.js";
 import { createServer } from "node:http";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { readFile } from "node:fs/promises";
 import express from "express";
 import cors from "cors";
 import { Server } from "socket.io";
+import {
+  deleteRoomSnapshot,
+  loadRoomSnapshots,
+  saveRoomSnapshot,
+  recordOnlineGameHistory,
+  supabaseAdmin,
+  verifySupabaseAccessToken,
+} from "./supabase.js";
 import {
   addPlayer,
   applyAction,
@@ -44,13 +53,23 @@ interface Room {
   rematchRoomCode?: string;
   /** Pending server-side bot move, if any. */
   botTimer?: ReturnType<typeof setTimeout> | null;
+  /** Serialize asynchronous checkpoints so an old write cannot overwrite a new state. */
+  persistQueue?: Promise<void>;
+  resultRecorded?: boolean;
+  quickMatchTimer?: ReturnType<typeof setTimeout> | null;
 }
 
 const rooms = new Map<string, Room>();
+const onlineUserSockets = new Map<string, Set<string>>();
+const reactionCooldownBySocket = new Map<string, number>();
+const friendsWatchRoom = (userId: string) => `friends-watch:${userId}`;
+const friendsUserRoom = (userId: string) => `friends-user:${userId}`;
 
 // Same pacing as offline bots so online clients can animate each step.
 const BOT_THINK_MS = 900;
 const BOT_BETWEEN_ACTIONS_MS = 1100;
+const QUICK_MATCH_WAIT_MS = 120_000;
+const QUICK_MATCH_NAMES = ["Wayan Sari", "Made Satria", "Ayu Purnami", "Komang Dwi", "Ketut Mahendra", "Kadek Pradnyana", "Putu Lestari", "Gede Pramana", "Ni Luh Cempaka", "Nyoman Arta", "Luh Sekar", "I Made Surya"];
 
 function humanCount(state: FullGameState): number {
   return state.players.filter((p) => p.kind === "human").length;
@@ -126,7 +145,7 @@ function listPublicRooms(): PublicRoomInfo[] {
   const list: PublicRoomInfo[] = [];
   for (const room of rooms.values()) {
     const { state } = room;
-    if (state.visibility !== "public") continue;
+    if (state.visibility !== "public" || state.quickMatchStartedAt) continue;
     if (state.phase !== "waiting") continue;
     // Bot seats are open to humans, so only human seats count as taken.
     const humans = humanCount(state);
@@ -146,6 +165,33 @@ function listPublicRooms(): PublicRoomInfo[] {
   }
   list.sort((a, b) => b.playerCount - a.playerCount);
   return list;
+}
+
+function clearQuickMatchTimer(room: Room): void {
+  if (room.quickMatchTimer) clearTimeout(room.quickMatchTimer);
+  room.quickMatchTimer = null;
+}
+
+function startQuickMatch(io: Server, room: Room): void {
+  if (room.state.phase !== "waiting" || !room.state.quickMatchStartedAt) return;
+  clearQuickMatchTimer(room);
+  const taken = new Set(room.state.players.map((p) => p.name));
+  while (room.state.players.length < 5) {
+    const candidates = QUICK_MATCH_NAMES.filter((name) => !taken.has(name));
+    const name = candidates[Math.floor(Math.random() * candidates.length)] ?? `Putu ${Math.floor(100 + Math.random() * 900)}`;
+    taken.add(name);
+    const id = `bot:${room.code}:quick:${room.state.players.length}`;
+    const added = addPlayer(room.state, { id, name, kind: "bot" });
+    if (!added.ok) break;
+    room.state = added.state;
+  }
+  if (room.state.players.length !== 5) return;
+  const started = startGame(room.state);
+  if (!started.ok) return;
+  room.state = started.state;
+  count("online", room.state.players.filter((p) => p.kind === "human").map((p) => p.id));
+  afterGameMutation(io, room);
+  broadcastLobby(io);
 }
 
 function broadcastLobby(io: Server): void {
@@ -257,9 +303,10 @@ function onTurnTimeout(io: Server, room: Room): void {
     return;
   }
   room.state = result.state;
+  queueRoomSnapshot(room);
   emitRoom(io, room);
   if (room.state.phase === "ended") {
-    count("finished");
+    recordFinishedRoom(room);
     clearTurnTimer(room);
     broadcastLobby(io);
     return;
@@ -268,10 +315,38 @@ function onTurnTimeout(io: Server, room: Room): void {
 }
 
 function afterGameMutation(io: Server, room: Room): void {
-  if (room.state.phase === "ended") count("finished");
+  if (room.state.phase === "ended") recordFinishedRoom(room);
+  queueRoomSnapshot(room);
   emitRoom(io, room);
   if (room.state.pausedById != null) armPauseTimer(io, room);
   else armTurnTimer(io, room);
+}
+
+function recordFinishedRoom(room: Room): void {
+  if (room.resultRecorded || room.state.phase !== "ended") return;
+  room.resultRecorded = true;
+  count("finished");
+  void recordOnlineGameHistory(room.code, room.state).catch((error: unknown) => {
+    console.error("Riwayat pertandingan online gagal disimpan:", error);
+  });
+}
+
+function queueRoomSnapshot(room: Room): void {
+  if (!supabaseAdmin) return;
+  const write = (room.persistQueue ?? Promise.resolve())
+    .catch(() => undefined)
+    .then(() => saveRoomSnapshot(room));
+  room.persistQueue = write;
+  void write.catch((error: unknown) => console.error(error));
+}
+
+function queueRoomDeletion(room: Room): void {
+  if (!supabaseAdmin) return;
+  const deletion = (room.persistQueue ?? Promise.resolve())
+    .catch(() => undefined)
+    .then(() => deleteRoomSnapshot(room.code));
+  room.persistQueue = deletion;
+  void deletion.catch((error: unknown) => console.error(error));
 }
 
 const app = express();
@@ -287,6 +362,12 @@ app.get("/api/rooms", (_req, res) => {
 
 app.use("/admin", (_req, res, next) => { res.set("X-Robots-Tag", "noindex"); next(); });
 const clientDist = join(__dirname, "../../client/dist");
+function escapeHtml(value: string): string {
+  return value.replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]!);
+}
+function replaceMeta(html: string, pattern: RegExp, value: string): string {
+  return html.replace(pattern, (_match, prefix: string, suffix: string) => `${prefix}${value}${suffix}`);
+}
 app.use(
   express.static(clientDist, {
     setHeaders: (res, path) => {
@@ -301,9 +382,35 @@ app.use(
     },
   }),
 );
-app.get("*", (req, res, next) => {
+app.get("*", async (req, res, next) => {
   if (req.path.startsWith("/socket.io") || req.path.startsWith("/api")) {
     return next();
+  }
+  const profileCode = typeof req.query.profile === "string" ? req.query.profile.trim().toUpperCase() : "";
+  if (/^CEKI-[A-Z0-9]{8}$/.test(profileCode) && supabaseAdmin) {
+    try {
+      const { data: profile } = await supabaseAdmin.from("profiles").select("display_name")
+        .eq("player_code", profileCode).maybeSingle();
+      if (profile?.display_name) {
+        const title = escapeHtml(`${profile.display_name} · Profil Ceki Bali`);
+        const description = escapeHtml(`Lihat profil publik ${profile.display_name} di komunitas Ceki Bali dan tambahkan sebagai teman.`);
+        const url = escapeHtml(`https://cekibali.web.id/?profile=${encodeURIComponent(profileCode)}`);
+        let html = await readFile(join(clientDist, "index.html"), "utf8");
+        html = html.replace(/<title>[^<]*<\/title>/, () => `<title>${title}</title>`);
+        html = replaceMeta(html, /(<meta property="og:title" content=")[^"]*("\s*\/?>)/, title);
+        html = replaceMeta(html, /(<meta property="og:description" content=")[^"]*("\s*\/?>)/, description);
+        html = replaceMeta(html, /(<meta property="og:url" content=")[^"]*("\s*\/?>)/, url);
+        html = replaceMeta(html, /(<meta name="twitter:title" content=")[^"]*("\s*\/?>)/, title);
+        html = replaceMeta(html, /(<meta name="twitter:description" content=")[^"]*("\s*\/?>)/, description);
+        html = replaceMeta(html, /(<meta name="description" content=")[^"]*("\s*\/?>)/, description);
+        html = replaceMeta(html, /(<link rel="canonical" href=")[^"]*("\s*\/?>)/, url);
+        res.setHeader("Cache-Control", "public, max-age=300, stale-while-revalidate=600");
+        res.type("html").send(html);
+        return;
+      }
+    } catch (error) {
+      console.warn("Profile share preview could not be resolved:", error);
+    }
   }
   res.setHeader("Cache-Control", "no-cache, must-revalidate");
   res.sendFile(join(clientDist, "index.html"), (err) => {
@@ -312,18 +419,117 @@ app.get("*", (req, res, next) => {
 });
 
 const httpServer = createServer(app);
+const allowedOrigins = (process.env.CEKI_ALLOWED_ORIGINS ?? "")
+  .split(",")
+  .map((origin) => origin.trim())
+  .filter(Boolean);
 const io = new Server(httpServer, {
-  cors: { origin: "*" },
+  cors: { origin: allowedOrigins.length ? allowedOrigins : "*" },
+});
+
+io.use((socket, next) => {
+  if (!supabaseAdmin) return next();
+  void verifySupabaseAccessToken(socket.handshake.auth?.accessToken)
+    .then((userId) => {
+      if (!userId) return next(new Error("Autentikasi Supabase gagal."));
+      socket.data.userId = userId;
+      next();
+    })
+    .catch((error: unknown) => {
+      console.warn("Socket auth failed:", error);
+      next(new Error("Tidak bisa memverifikasi sesi."));
+    });
 });
 
 io.on("connection", (socket) => {
   socket.join(LOBBY_CHANNEL);
   socket.emit("lobby:rooms", listPublicRooms());
 
+  const authenticatedUserId = socket.data.userId as string | undefined;
+  if (authenticatedUserId) {
+    const sockets = onlineUserSockets.get(authenticatedUserId) ?? new Set<string>();
+    const wasOffline = sockets.size === 0;
+    sockets.add(socket.id);
+    onlineUserSockets.set(authenticatedUserId, sockets);
+    socket.join(friendsUserRoom(authenticatedUserId));
+    if (wasOffline) io.to(friendsWatchRoom(authenticatedUserId)).emit("friends:presence", { userId: authenticatedUserId, online: true });
+  }
+
+  socket.on("friends:watch", async (payload: { playerIds?: unknown }, ack?: (r: unknown) => void) => {
+    const userId = socket.data.userId as string | undefined;
+    if (!userId || !supabaseAdmin) return ack?.({ ok: false, error: "Akun teman belum terhubung." });
+    const requested = Array.isArray(payload?.playerIds)
+      ? payload.playerIds.filter((id): id is string => typeof id === "string" && /^[0-9a-f-]{36}$/i.test(id)).slice(0, 150)
+      : [];
+    const { data, error } = await supabaseAdmin.from("player_friends")
+      .select("user_low,user_high")
+      .eq("status", "accepted")
+      .or(`user_low.eq.${userId},user_high.eq.${userId}`);
+    if (error) return ack?.({ ok: false, error: "Tidak dapat memeriksa teman." });
+    const accepted = new Set((data ?? []).map((row) => row.user_low === userId ? row.user_high : row.user_low));
+    const allowed = [...new Set(requested)].filter((id) => accepted.has(id));
+    const previous = (socket.data.watchedFriendIds as string[] | undefined) ?? [];
+    for (const id of previous) socket.leave(friendsWatchRoom(id));
+    for (const id of allowed) socket.join(friendsWatchRoom(id));
+    socket.data.watchedFriendIds = allowed;
+    ack?.({ ok: true, online: Object.fromEntries(allowed.map((id) => [id, (onlineUserSockets.get(id)?.size ?? 0) > 0])) });
+  });
+
+  socket.on("friends:deliver-invite", async (payload: { inviteId?: string }, ack?: (r: unknown) => void) => {
+    const userId = socket.data.userId as string | undefined;
+    const room = findRoomBySocket(socket.id);
+    if (!userId || !supabaseAdmin || !room || room.state.phase !== "waiting" || room.sockets.get(socket.id) !== userId) {
+      return ack?.({ ok: false, error: "Buat meja tunggu sebelum mengundang teman." });
+    }
+    const inviteId = payload?.inviteId ?? "";
+    const { data: invite, error } = await supabaseAdmin.from("player_game_invites")
+      .select("id,to_user,room_code,room_name")
+      .eq("id", inviteId).eq("from_user", userId).eq("room_code", room.code).eq("status", "pending")
+      .maybeSingle();
+    if (error || !invite) return ack?.({ ok: false, error: "Undangan meja tidak valid." });
+    const sender = room.state.players.find((player) => player.id === userId);
+    const sockets = onlineUserSockets.get(invite.to_user);
+    if (sockets?.size) io.to(friendsUserRoom(invite.to_user)).emit("friends:game-invite", {
+      id: invite.id, fromName: sender?.name ?? "Teman", playerCode: "", roomName: invite.room_name, code: invite.room_code,
+    });
+    ack?.({ ok: true, delivered: Boolean(sockets?.size) });
+  });
+
   socket.on("lobby:list", (ack?: (r: unknown) => void) => {
     const roomsList = listPublicRooms();
     ack?.({ ok: true, rooms: roomsList });
     socket.emit("lobby:rooms", roomsList);
+  });
+
+  socket.on("room:quick-match", (payload: { name?: string; clientId?: string }, ack?: (r: unknown) => void) => {
+    const name = (payload?.name || "Pemain").trim().slice(0, 20) || "Pemain";
+    const playerId = socket.data.userId ?? resolveClientId(payload?.clientId, socket.id);
+    let room = [...rooms.values()]
+      .filter((candidate) => candidate.state.phase === "waiting" && candidate.state.quickMatchStartedAt && candidate.state.players.length < 5 && !candidate.state.players.some((p) => p.id === playerId))
+      .sort((a, b) => a.state.players.length - b.state.players.length)[0];
+
+    if (!room) {
+      const code = makeCode();
+      const state = createLobbyState({ ownerId: playerId, ownerName: name, maxPlayers: 5, roomCode: code, roomName: "Ceki Kilat", visibility: "private" });
+      state.quickMatchStartedAt = Date.now();
+      room = { code, state, sockets: new Map(), turnTimer: null, timerSeat: null, timerPhase: null, pauseTimer: null, startTimer: null, startDeadlineAt: null, tableActionCooldownUntil: 0 };
+      rooms.set(code, room);
+      count("rooms");
+      room.quickMatchTimer = setTimeout(() => startQuickMatch(io, room!), QUICK_MATCH_WAIT_MS);
+    } else {
+      const added = addHumanToLobby(room, { id: playerId, name });
+      if (!added.ok) return ack?.({ ok: false, error: added.error });
+    }
+
+    detachSocketFromAllRooms(socket.id);
+    room.sockets.set(socket.id, playerId);
+    socket.leave(LOBBY_CHANNEL);
+    socket.join(room.code);
+    if (room.state.players.length >= 5) startQuickMatch(io, room);
+    queueRoomSnapshot(room);
+    ack?.({ ok: true, code: room.code, playerId, public: toPublicState(room.state), private: toPrivateView(room.state, playerId) });
+    emitRoom(io, room);
+    broadcastLobby(io);
   });
 
   socket.emit("cards:updated", catalog());
@@ -364,6 +570,7 @@ io.on("connection", (socket) => {
         tableActionCooldownUntil: 0,
       };
       rooms.set(code, nextRoom);
+      queueRoomSnapshot(nextRoom);
       previousRoom.rematchRoomCode = code;
       count("rooms");
       created = true;
@@ -376,6 +583,8 @@ io.on("connection", (socket) => {
     previousRoom.sockets.delete(socket.id);
     socket.leave(previousRoom.code);
     nextRoom.sockets.set(socket.id, playerId);
+    queueRoomSnapshot(previousRoom);
+    queueRoomSnapshot(nextRoom);
     socket.join(nextRoom.code);
     if (created) {
       for (const [otherSocketId, otherPlayerId] of previousRoom.sockets) {
@@ -412,6 +621,8 @@ io.on("connection", (socket) => {
     previousRoom.sockets.delete(socket.id);
     socket.leave(previousRoom.code);
     nextRoom.sockets.set(socket.id, playerId);
+    queueRoomSnapshot(previousRoom);
+    queueRoomSnapshot(nextRoom);
     socket.join(nextRoom.code);
     ack?.({ ok: true, code, playerId });
     emitRoom(io, nextRoom);
@@ -434,7 +645,7 @@ io.on("connection", (socket) => {
         payload.visibility === "public" ? "public" : "private";
       const roomName = (payload.roomName || name).slice(0, 32);
       const code = makeCode();
-      const playerId = resolveClientId(payload.clientId, socket.id);
+      const playerId = socket.data.userId ?? resolveClientId(payload.clientId, socket.id);
       const state = createLobbyState({
         ownerId: playerId,
         ownerName: name,
@@ -456,6 +667,7 @@ io.on("connection", (socket) => {
         tableActionCooldownUntil: 0,
       };
       rooms.set(code, room);
+      queueRoomSnapshot(room);
       count("rooms");
       socket.leave(LOBBY_CHANNEL);
       socket.join(code);
@@ -488,7 +700,7 @@ io.on("connection", (socket) => {
         return;
       }
       const name = (payload.name || "Player").slice(0, 20);
-      const playerId = resolveClientId(payload.clientId, socket.id);
+      const playerId = socket.data.userId ?? resolveClientId(payload.clientId, socket.id);
       // Already in room (refresh before start)
       if (room.state.players.some((p) => p.id === playerId)) {
         detachSocketFromAllRooms(socket.id);
@@ -496,6 +708,7 @@ io.on("connection", (socket) => {
         const p = room.state.players.find((x) => x.id === playerId)!;
         p.connected = true;
         p.name = name;
+        queueRoomSnapshot(room);
         socket.leave(LOBBY_CHANNEL);
         socket.join(code);
         ack?.({
@@ -515,6 +728,7 @@ io.on("connection", (socket) => {
       }
       detachSocketFromAllRooms(socket.id);
       room.sockets.set(socket.id, playerId);
+      queueRoomSnapshot(room);
       socket.leave(LOBBY_CHANNEL);
       socket.join(code);
       ack?.({
@@ -542,7 +756,7 @@ io.on("connection", (socket) => {
         ack?.({ ok: false, error: "Room not found (mungkin server restart)" });
         return;
       }
-      const playerId = resolveClientId(payload.clientId, socket.id);
+      const playerId = socket.data.userId ?? resolveClientId(payload.clientId, socket.id);
       const player = room.state.players.find((p) => p.id === playerId);
       if (!player) {
         ack?.({ ok: false, error: "Pemain tidak ada di room" });
@@ -554,6 +768,7 @@ io.on("connection", (socket) => {
       player.connected = true;
       detachSocketFromAllRooms(socket.id);
       room.sockets.set(socket.id, playerId);
+      queueRoomSnapshot(room);
       socket.leave(LOBBY_CHANNEL);
       socket.join(code);
       ack?.({
@@ -620,6 +835,7 @@ io.on("connection", (socket) => {
     const added = addPlayer(room.state, { id, name: `Bot ${n}`, kind: "bot" });
     if (!added.ok) return ack?.({ ok: false, error: added.error === "Room full" ? "Kursi sudah penuh" : added.error });
     room.state = added.state;
+    queueRoomSnapshot(room);
     ack?.({ ok: true });
     emitRoom(io, room);
     broadcastLobby(io);
@@ -635,6 +851,7 @@ io.on("connection", (socket) => {
     const bot = room.state.players.find((p) => p.id === payload?.playerId && p.kind === "bot");
     if (!bot) return ack?.({ ok: false, error: "Bot tidak ditemukan" });
     room.state = removePlayer(room.state, bot.id).state;
+    queueRoomSnapshot(room);
     ack?.({ ok: true });
     emitRoom(io, room);
     broadcastLobby(io);
@@ -688,6 +905,51 @@ io.on("connection", (socket) => {
       cooldownUntil: room.tableActionCooldownUntil,
     });
     ack?.({ ok: true, cooldownUntil: room.tableActionCooldownUntil });
+  });
+
+  socket.on("game:player-reaction", (payload: { emoji?: string }) => {
+    const room = findRoomBySocket(socket.id);
+    if (!room || room.state.phase === "waiting") return;
+    const allowed = ["😀", "😂", "😍", "😮", "👏", "🔥", "😭", "😎"];
+    if (!payload?.emoji || !allowed.includes(payload.emoji)) return;
+    const now = Date.now();
+    if (now < (reactionCooldownBySocket.get(socket.id) ?? 0)) return;
+    const playerId = room.sockets.get(socket.id)!;
+    const player = room.state.players.find((item) => item.id === playerId);
+    if (!player) return;
+    reactionCooldownBySocket.set(socket.id, now + 900);
+    io.to(room.code).emit("game:player-reaction", {
+      id: `${now}-${Math.random().toString(36).slice(2, 8)}`,
+      playerId,
+      playerName: player.name,
+      emoji: payload.emoji,
+      at: now,
+    });
+  });
+
+  socket.on("voice:hello", () => {
+    const room = findRoomBySocket(socket.id);
+    if (!room || room.state.phase === "waiting") return;
+    const playerId = room.sockets.get(socket.id)!;
+    const player = room.state.players.find((item) => item.id === playerId);
+    if (!player) return;
+    for (const [targetSocketId, targetPlayerId] of room.sockets) {
+      if (targetPlayerId !== playerId) io.to(targetSocketId).emit("voice:hello", { playerId, playerName: player.name });
+    }
+  });
+
+  socket.on("voice:signal", (payload: { toPlayerId?: string; signal?: { type?: string; description?: RTCSessionDescriptionInit; candidate?: RTCIceCandidateInit } }) => {
+    const room = findRoomBySocket(socket.id);
+    if (!room || room.state.phase === "waiting") return;
+    const fromPlayerId = room.sockets.get(socket.id)!;
+    const fromPlayer = room.state.players.find((item) => item.id === fromPlayerId);
+    const signal = payload?.signal;
+    if (!fromPlayer || typeof payload?.toPlayerId !== "string" || !signal) return;
+    if (signal.type !== "description" && signal.type !== "candidate") return;
+    const encoded = JSON.stringify(signal);
+    if (encoded.length > 20_000) return;
+    const targets = [...room.sockets].filter(([, playerId]) => playerId === payload.toPlayerId);
+    for (const [targetSocketId] of targets) io.to(targetSocketId).emit("voice:signal", { fromPlayerId, signal });
   });
 
   socket.on(
@@ -760,6 +1022,7 @@ io.on("connection", (socket) => {
     room.state = result.state;
     ack?.({ ok: true });
     clearTurnTimer(room);
+    queueRoomSnapshot(room);
     emitRoom(io, room);
   });
 
@@ -783,6 +1046,7 @@ io.on("connection", (socket) => {
       }
       room.state = result.state;
       ack?.({ ok: true });
+      queueRoomSnapshot(room);
       // Idle timer may have been refreshed if current player reordered
       armTurnTimer(io, room);
       const privateView = toPrivateView(room.state, playerId);
@@ -803,7 +1067,19 @@ io.on("connection", (socket) => {
   });
 
   socket.on("disconnect", () => {
+    reactionCooldownBySocket.delete(socket.id);
     leaveCurrentRoom(socket, io, { permanent: false });
+    const userId = socket.data.userId as string | undefined;
+    if (userId) {
+      const sockets = onlineUserSockets.get(userId);
+      sockets?.delete(socket.id);
+      if (!sockets?.size) {
+        onlineUserSockets.delete(userId);
+        io.to(friendsWatchRoom(userId)).emit("friends:presence", { userId, online: false });
+      }
+      const watched = (socket.data.watchedFriendIds as string[] | undefined) ?? [];
+      for (const friendId of watched) socket.leave(friendsWatchRoom(friendId));
+    }
   });
 });
 
@@ -850,11 +1126,14 @@ function leaveCurrentRoom(
       clearTurnTimer(room);
       clearPauseTimer(room);
       clearStartCountdown(room);
+      clearQuickMatchTimer(room);
       clearBotTimer(room);
       rooms.delete(room.code);
+      queueRoomDeletion(room);
     }
     // Mid-game with 0 sockets: keep room in memory for rejoin (until process sleep)
   } else {
+    queueRoomSnapshot(room);
     emitRoom(io, room);
   }
   broadcastLobby(io);
@@ -867,6 +1146,44 @@ function findRoomBySocket(socketId: string): Room | undefined {
   return undefined;
 }
 
-httpServer.listen(PORT, "0.0.0.0", () => {
-  console.log(`Ceki server on http://0.0.0.0:${PORT}`);
+async function startServer(): Promise<void> {
+  await initializeAdminStorage();
+  const savedRooms = await loadRoomSnapshots();
+  for (const saved of savedRooms) {
+    const room: Room = {
+      code: saved.code,
+      state: saved.state,
+      sockets: new Map(),
+      turnTimer: null,
+      timerSeat: null,
+      timerPhase: null,
+      pauseTimer: null,
+      startTimer: null,
+      startDeadlineAt: null,
+      tableActionCooldownUntil: 0,
+      rematchRoomCode: saved.rematchRoomCode,
+    };
+    rooms.set(room.code, room);
+    if (room.state.phase === "waiting" && room.state.quickMatchStartedAt) {
+      const remaining = room.state.quickMatchStartedAt + QUICK_MATCH_WAIT_MS - Date.now();
+      if (remaining <= 0) startQuickMatch(io, room);
+      else room.quickMatchTimer = setTimeout(() => startQuickMatch(io, room), remaining);
+    }
+    if (room.state.phase === "ended") recordFinishedRoom(room);
+  }
+  if (savedRooms.length) {
+    console.log(`Restored ${savedRooms.length} saved room(s) from Supabase`);
+    for (const room of rooms.values()) {
+      if (room.state.pausedById != null) armPauseTimer(io, room);
+      else armTurnTimer(io, room);
+    }
+  }
+  httpServer.listen(PORT, "0.0.0.0", () => {
+    console.log(`Ceki server on http://0.0.0.0:${PORT}`);
+  });
+}
+
+void startServer().catch((error: unknown) => {
+  console.error("Ceki server startup failed:", error);
+  process.exitCode = 1;
 });

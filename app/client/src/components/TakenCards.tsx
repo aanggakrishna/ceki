@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import type { CardInstance } from "@ceki/shared";
 import { useCardName } from "../lib/cardNames";
 import { CardView } from "./CardView";
+import { XIcon } from "@phosphor-icons/react";
 
 /** Cards an opponent has taken from another player's discard pile. */
 export function TakenCards({ cards, playerName }: { cards: CardInstance[]; playerName: string }) {
@@ -53,7 +54,7 @@ export function TakenCards({ cards, playerName }: { cards: CardInstance[]; playe
                 <h2 id="taken-cards-title">Diambil oleh {playerName}</h2>
                 <p>{cards.length} kartu · terbaru lebih dulu</p>
               </div>
-              <button type="button" className="taken-cards-close" onClick={() => setIsOpen(false)} aria-label="Tutup">×</button>
+              <button type="button" className="taken-cards-close" onClick={() => setIsOpen(false)} aria-label="Tutup" title="Tutup" data-tooltip="Tutup"><XIcon size={20} aria-hidden="true" /></button>
             </header>
             <div className="taken-cards-modal-list">
               {[...cards].reverse().map((card) => (

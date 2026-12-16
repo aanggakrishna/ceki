@@ -2,7 +2,7 @@ import { useCardName } from "../lib/cardNames";
 import { getWaits, getWaitingType, SHUFFLE_MS, PACKET_MS, ARRANGE_MS } from "@ceki/shared";
 import { handGroups } from "../lib/handGroups";
 import { GameGuide } from "./GameGuide";
-import { playCardSound, playVictorySound } from "../lib/cardSound";
+import { playCardSound, playReactionSound, playVictorySound } from "../lib/cardSound";
 import {
   useCallback,
   useEffect,
@@ -29,9 +29,11 @@ import type {
   RevealedMeld,
   TableActionKind,
   TableActionNotice,
+  PlayerReaction,
   WaitingType,
 } from "@ceki/shared";
 import { CardView } from "./CardView";
+import { PlayerAvatar } from "./PlayerAvatar";
 import { TakenCards } from "./TakenCards";
 import { Hand, reorderCards } from "./Hand";
 import {
@@ -43,6 +45,8 @@ import {
 } from "./FlyingCard";
 import type { VisibleAction } from "../hooks/useOfflineGame";
 import type { RematchInvite } from "../hooks/useOnlineGame";
+import type { ReactNode } from "react";
+import { ArrowsOutCardinalIcon, BowlFoodIcon, CigaretteIcon, CoffeeIcon, CrownIcon, MicrophoneIcon, MicrophoneSlashIcon, PersonSimpleRunIcon, RobotIcon, SmileyIcon, SparkleIcon, XIcon } from "@phosphor-icons/react";
 
 const DISCARD_ZONE = "discard-zone";
 const ARENA_DISCARD_ZONE = "arena-discard-zone";
@@ -71,6 +75,12 @@ interface Props {
   onTableAction?: (kind: TableActionKind) => boolean | Promise<boolean>;
   tableActionNotice?: TableActionNotice | null;
   tableActionCooldownUntil?: number;
+  playerReaction?: PlayerReaction | null;
+  onPlayerReaction?: (emoji: string) => boolean;
+  voiceOn?: boolean;
+  voiceBusy?: boolean;
+  voiceError?: string;
+  onToggleVoice?: () => void;
   error?: string | null;
   busy?: boolean;
   setBeforeAction?: (
@@ -217,10 +227,13 @@ function OpponentSeat({
     >
       {discard}
       <div className="seat-details">
-      <div className="name">
-        {player.name}
-        {player.kind === "bot" ? " 🤖" : ""}
-        {isWinner ? " 👑" : ""}
+      <div className="name player-name-with-avatar">
+        <span className="reaction-avatar-origin" data-reaction-avatar={player.id}>
+          <PlayerAvatar name={player.name} avatar_style="lorelei-neutral" avatar_seed={player.id} className="table-seat-avatar" />
+        </span>
+        <span>{player.name}</span>
+        {player.kind === "bot" && <RobotIcon size={16} weight="duotone" aria-label="Bot" />}
+        {isWinner && <CrownIcon size={16} weight="fill" aria-label="Pemenang" />}
       </div>
       <div className="meta">
         {player.handCount} kartu
@@ -263,12 +276,25 @@ export function GameTable({
   onTableAction,
   tableActionNotice,
   tableActionCooldownUntil = 0,
+  playerReaction: remotePlayerReaction = null,
+  onPlayerReaction,
+  voiceOn = false,
+  voiceBusy = false,
+  voiceError = "",
+  onToggleVoice,
   error,
   busy,
   setBeforeAction,
 }: Props) {
   const [now, setNow] = useState(() => Date.now());
   const [actionMenuOpen, setActionMenuOpen] = useState(false);
+  const [reactionMenuOpen, setReactionMenuOpen] = useState(false);
+  const [localReaction, setLocalReaction] = useState<PlayerReaction | null>(null);
+  const [activeReaction, setActiveReaction] = useState<PlayerReaction | null>(null);
+  const [reactionOrigin, setReactionOrigin] = useState<{ id: string; x: number; y: number } | null>(null);
+  const lastReactionSoundId = useRef<string | null>(null);
+  const lastReactionAt = useRef(0);
+  const reactionEmojis = ["😀", "😂", "😍", "😮", "👏", "🔥", "😭", "😎"];
   const [actionNow, setActionNow] = useState(() => Date.now());
   const [localActionCooldownUntil, setLocalActionCooldownUntil] = useState(0);
   const [localActionNotice, setLocalActionNotice] = useState<TableActionNotice | null>(null);
@@ -276,12 +302,44 @@ export function GameTable({
   const lastActionAt = useRef(0);
   const actionCooldownLeft = Math.max(0, Math.ceil(((tableActionCooldownUntil || localActionCooldownUntil) - actionNow) / 1000));
   const activeActionNotice = tableActionNotice ?? localActionNotice;
-  const actionCopy: Record<TableActionKind, { icon: string; title: string; line: string }> = {
-    shake: { icon: "〰️", title: "Goncangkan meja", line: "Waduh, mejanya bergoyang!" },
-    coffee: { icon: "☕", title: "Nitip kopi", line: "Ada yang nitip kopi untuk meja!" },
-    cigarette: { icon: "🚬", title: "Nitip rokok", line: "Rokoknya datang, jangan lupa santai!" },
-    rice: { icon: "🍚", title: "Nitip nasi", line: "Nasi hangat datang untuk pemain!" },
-    tingle: { icon: "🦵", title: "Kesemutan", line: "Aduh, kaki kesemutan! Goyang dulu sebentar." },
+  const tableRef = useRef<HTMLDivElement>(null);
+  const seatRefs = useRef<Map<string, HTMLDivElement>>(new Map());
+  useEffect(() => {
+    const next = remotePlayerReaction ?? localReaction;
+    if (!next) return;
+    setActiveReaction(next);
+    const frame = window.requestAnimationFrame(() => {
+      const table = tableRef.current;
+      if (!table) return;
+      const tableRect = table.getBoundingClientRect();
+      const origin = Array.from(table.querySelectorAll<HTMLElement>("[data-reaction-avatar]"))
+        .find((element) => element.dataset.reactionAvatar === next.playerId);
+      const avatarRect = origin?.getBoundingClientRect();
+      setReactionOrigin({
+        id: next.id,
+        x: avatarRect ? avatarRect.left - tableRect.left + avatarRect.width / 2 : tableRect.width / 2,
+        y: avatarRect ? avatarRect.top - tableRect.top + avatarRect.height / 2 : tableRect.height - 24,
+      });
+      if (lastReactionSoundId.current !== next.id) {
+        lastReactionSoundId.current = next.id;
+        playReactionSound();
+      }
+    });
+    const timer = window.setTimeout(() => {
+      setActiveReaction((current) => current?.id === next.id ? null : current);
+      setReactionOrigin((current) => current?.id === next.id ? null : current);
+    }, 3100);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      window.clearTimeout(timer);
+    };
+  }, [remotePlayerReaction?.id, localReaction?.id, playerId]);
+  const actionCopy: Record<TableActionKind, { icon: ReactNode; title: string; line: string }> = {
+    shake: { icon: <ArrowsOutCardinalIcon size={30} weight="duotone" />, title: "Goncangkan meja", line: "Waduh, mejanya bergoyang!" },
+    coffee: { icon: <CoffeeIcon size={30} weight="duotone" />, title: "Nitip kopi", line: "Ada yang nitip kopi untuk meja!" },
+    cigarette: { icon: <CigaretteIcon size={30} weight="duotone" />, title: "Nitip rokok", line: "Rokoknya datang, jangan lupa santai!" },
+    rice: { icon: <BowlFoodIcon size={30} weight="duotone" />, title: "Nitip nasi", line: "Nasi hangat datang untuk pemain!" },
+    tingle: { icon: <PersonSimpleRunIcon size={30} weight="duotone" />, title: "Kesemutan", line: "Aduh, kaki kesemutan! Goyang dulu sebentar." },
   };
   useEffect(() => {
     const expiresAt = tableActionCooldownUntil || localActionCooldownUntil;
@@ -313,6 +371,14 @@ export function GameTable({
     setLocalActionNotice({ id: `local-${at}`, kind, playerName: me?.name ?? "Anda", at, cooldownUntil: lastActionAt.current });
     setActionMenuOpen(false);
   }
+  function sendReaction(emoji: string) {
+    const at = Date.now();
+    if (at - lastReactionAt.current < 900) return;
+    lastReactionAt.current = at;
+    const accepted = onPlayerReaction?.(emoji) ?? false;
+    if (!onPlayerReaction) setLocalReaction({ id: `local-${at}`, playerId, playerName: me?.name ?? "Anda", emoji, at });
+    if (accepted || !onPlayerReaction) setReactionMenuOpen(false);
+  }
   const ready = publicState.readyAt ?? 0;
   const steps = publicState.players.length * 4;
   const firstPacket = ready - ARRANGE_MS - steps * PACKET_MS;
@@ -329,7 +395,6 @@ export function GameTable({
   }, [now, ready, firstPacket, preparing, dealing, dealtStep]);
   const stockRef = useRef<HTMLDivElement>(null);
   const handRef = useRef<HTMLDivElement>(null);
-  const seatRefs = useRef<Map<string, HTMLDivElement>>(new Map());
 
   const [fly, setFly] = useState<FlyPayload | null>(null);
   const flyWaiters = useRef<Map<string, () => void>>(new Map());
@@ -802,9 +867,15 @@ export function GameTable({
                 ? "Buang kartu"
                 : publicState.phase}
         </span>
-        <button type="button" className="secondary btn-compact" onClick={onLeave}>
+        <button type="button" className="secondary btn-compact" onClick={onLeave} title="Keluar dari meja" data-tooltip="Keluar dari meja">
           Keluar
         </button>
+        {onToggleVoice && <button type="button" className={`secondary btn-compact voice-toggle ${voiceOn ? "is-on" : ""}`} onClick={onToggleVoice}
+          aria-label={voiceOn ? "Matikan mikrofon" : "Aktifkan mikrofon"} aria-pressed={voiceOn} disabled={voiceBusy}
+          title={voiceError || (voiceOn ? "Matikan mikrofon" : "Aktifkan mikrofon dan bicara dengan pemain lain")}
+          data-tooltip={voiceBusy ? "Meminta izin mikrofon…" : voiceError || (voiceOn ? "Mikrofon aktif · klik untuk mematikan" : "Aktifkan mikrofon untuk bicara")}>
+          {voiceOn ? <MicrophoneIcon size={20} weight="fill" aria-hidden="true" /> : <MicrophoneSlashIcon size={20} aria-hidden="true" />}
+        </button>}
         {!ended && (paused
           ? pauseOwnerCanResume && <button type="button" className="primary btn-compact" onClick={onResume}>Lanjutkan · {Math.floor(pauseSeconds / 60)}:{String(pauseSeconds % 60).padStart(2, "0")}</button>
           : <button type="button" className="secondary btn-compact" onClick={onPause}>Jeda</button>)}
@@ -816,7 +887,17 @@ export function GameTable({
         onDragStart={handleDragStart}
         onDragEnd={handleDragEnd}
       >
-        <div className={`table ${visibleActionNotice?.kind === "shake" ? "table-action-shake" : ""}`}>
+        <div ref={tableRef} className={`table ${visibleActionNotice?.kind === "shake" ? "table-action-shake" : ""}`}>
+          {activeReaction && reactionOrigin && reactionOrigin.id === activeReaction.id && <span key={activeReaction.id}
+            className="player-reaction-float" style={{ left: reactionOrigin.x, top: reactionOrigin.y }}
+            aria-label={`${activeReaction.playerName} bereaksi ${activeReaction.emoji}`}>{activeReaction.emoji}</span>}
+          {!ended && <div className="table-reaction-launcher">
+            {reactionMenuOpen && <div className="table-reaction-menu" role="menu" aria-label="Pilih reaksi">
+              {reactionEmojis.map((emoji) => <button type="button" key={emoji} role="menuitem" aria-label={`Kirim reaksi ${emoji}`} onClick={() => sendReaction(emoji)}>{emoji}</button>)}
+            </div>}
+            <button type="button" className="secondary btn-compact table-reaction-trigger" aria-expanded={reactionMenuOpen}
+              aria-label={reactionMenuOpen ? "Tutup pilihan reaksi" : "Buka pilihan reaksi"} title="Pilih reaksi emoji" data-tooltip="Pilih reaksi emoji" onClick={() => setReactionMenuOpen((open) => !open)}><SmileyIcon size={24} weight="duotone" aria-hidden="true" /></button>
+          </div>}
           {visibleActionNotice?.kind === "cigarette" && <div key={visibleActionNotice.id} className="table-smoke-effect" aria-hidden="true">
             {Array.from({ length: 8 }, (_, i) => <i key={i} style={{
               top: `${12 + (i * 13) % 65}%`,
@@ -853,7 +934,7 @@ export function GameTable({
             <button type="button" className="secondary btn-compact table-action-trigger" aria-expanded={actionMenuOpen}
               aria-label={actionMenuOpen ? "Tutup aksi meja" : "Buka aksi meja"}
               onClick={() => setActionMenuOpen((open) => !open)}>
-              ✨ Aksi{actionCooldownLeft > 0 ? ` · ${actionCooldownLeft}s` : ""}
+              <SparkleIcon size={17} weight="duotone" aria-hidden="true" /> Aksi{actionCooldownLeft > 0 ? ` · ${actionCooldownLeft}s` : ""}
             </button>
           </div>}
           {paused && <div className="pause-overlay" role="dialog" aria-modal="true" aria-label="Permainan dijeda">
@@ -922,7 +1003,7 @@ export function GameTable({
           <dialog ref={history} className="discard-history" aria-labelledby="discard-modal-title"
             onClick={e => { if (e.target === e.currentTarget) history.current?.close(); }}>
               <section className="discard-modal">
-                <header><div><span>RIWAYAT MEJA</span><h2 id="discard-modal-title">Buangan per pemain</h2></div><button type="button" className="discard-modal-close" onClick={() => history.current?.close()} aria-label="Tutup">×</button></header>
+                <header><div><span>RIWAYAT MEJA</span><h2 id="discard-modal-title">Buangan per pemain</h2></div><button type="button" className="discard-modal-close" onClick={() => history.current?.close()} aria-label="Tutup" title="Tutup" data-tooltip="Tutup"><XIcon size={20} aria-hidden="true" /></button></header>
                 <div className="discard-player-list">
                   {filter && <button className="secondary" onClick={() => setFilter(null)}>Semua pemain</button>}
                   {publicState.players.filter(p => !filter || p.id === filter).map((player) => {
@@ -955,6 +1036,8 @@ export function GameTable({
         {privateView && !ended && !dealing && (
           <Hand
             cards={privateView.hand}
+            playerId={playerId}
+            playerName={me?.name ?? "Anda"}
             ids={handIds}
             melds={melds}
             discard={playerPile(playerId)}
@@ -1009,11 +1092,16 @@ export function GameTable({
                 <button type="button" className="win-play-again-btn" onClick={() => void handlePlayAgain()} disabled={rematchPending}>
                   {rematchPending ? "Menyiapkan…" : "Main lagi"}
                 </button>
-                <button type="button" className="win-modal-close" onClick={onLeave} aria-label="Tutup hasil dan kembali">
-                  ×
+              <button type="button" className="win-modal-close" onClick={onLeave} aria-label="Tutup hasil dan kembali" title="Kembali ke meja" data-tooltip="Kembali ke meja">
+                <XIcon size={20} aria-hidden="true" />
                 </button>
               </div>
             </header>
+            {winner && <div className="winner-identity-card">
+              <PlayerAvatar name={winner.name} avatar_style="lorelei-neutral" avatar_seed={winner.id} className="winner-identity-avatar" />
+              <div><span>{winner.id === playerId ? "KAMU MENANG" : "PEMENANG MEJA"}</span><strong>{winner.name}</strong><small>{publicState.result} · {publicState.result === "Ngandang" ? 2 : 1} poin</small></div>
+              <CrownIcon className="winner-crown" size={30} weight="fill" aria-hidden="true" />
+            </div>}
             <p>
               {winner ? <strong>{winner.name} · {publicState.result} · {publicState.result === "Ngandang" ? 2 : 1} poin</strong> : "Kocokan habis tanpa pemenang."}
               {winner?.kind === "bot" ? " 🤖" : ""}
@@ -1051,11 +1139,12 @@ export function GameTable({
                     className={`reveal-row ${isWinner ? "is-winner" : ""}`}
                   >
                     <div className="reveal-row-head">
-                      <strong>
+                      <strong className="player-name-with-avatar">
+                        <PlayerAvatar name={p.name} avatar_style="lorelei-neutral" avatar_seed={p.id} className="lobby-player-avatar" />
                         {p.name}
                         {p.id === playerId ? " (Anda)" : ""}
-                        {p.kind === "bot" ? " 🤖" : ""}
-                        {isWinner ? " 👑" : ""}
+                        {p.kind === "bot" && <RobotIcon size={15} weight="duotone" aria-label="Bot" />}
+                        {isWinner && <CrownIcon size={15} weight="fill" aria-label="Pemenang" />}
                       </strong>
                       <span className="hint">
                         {melds

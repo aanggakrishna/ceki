@@ -1,7 +1,9 @@
 import { useCardName } from "../lib/cardNames";
 import { useState } from "react";
-import { CARD_DEFS, type Meld, type Wait } from "@ceki/shared";
+import { CARD_DEFS, getCardDef, type Meld, type Wait } from "@ceki/shared";
 import { CardView } from "./CardView";
+import { PageBackButton } from "./PageBackButton";
+import { ArrowLeftIcon, ArrowRightIcon } from "@phosphor-icons/react";
 
 export function CardCatalog({ onClose }: { onClose: () => void }) {
   const baliName = useCardName();
@@ -9,21 +11,45 @@ export function CardCatalog({ onClose }: { onClose: () => void }) {
   const [touchX, setTouchX] = useState<number | null>(null);
   const move = (step: number) => setIndex((i) => (i + step + CARD_DEFS.length) % CARD_DEFS.length);
   const card = CARD_DEFS[index]!;
+  const definition = getCardDef(card.id);
+  const friends = CARD_DEFS.filter((candidate) => candidate.id !== card.id &&
+    (definition.frameIndex === null
+      ? getCardDef(candidate.id).frameIndex === null
+      : getCardDef(candidate.id).frameIndex === definition.frameIndex));
   return <main className="app-shell catalog">
-    <button className="secondary" onClick={onClose}>Kembali</button>
-    <h1>Kenali kartu Ceki</h1>
-    <section onTouchStart={(e) => setTouchX(e.touches[0]!.clientX)}
-      onTouchEnd={(e) => {
-        if (touchX !== null && Math.abs(e.changedTouches[0]!.clientX - touchX) > 40) {
-          move(e.changedTouches[0]!.clientX < touchX ? 1 : -1);
-        }
-        setTouchX(null);
-      }}>
+    <header className="catalog-header">
+      <PageBackButton onClick={onClose} />
+      <h1>Kenali kartu Ceki</h1>
+    </header>
+    <section className="catalog-slide" aria-label="Kartu pilihan">
+      <div className="catalog-current" onTouchStart={(e) => setTouchX(e.touches[0]!.clientX)}
+        onTouchEnd={(e) => {
+          if (touchX !== null && Math.abs(e.changedTouches[0]!.clientX - touchX) > 40) {
+            move(e.changedTouches[0]!.clientX < touchX ? 1 : -1);
+          }
+          setTouchX(null);
+        }}>
       <CardView card={{ instanceId: card.id, cardId: card.id }} />
       <h2>{baliName(card.id)}</h2>
-      <p>{index + 1} / {CARD_DEFS.length}</p>
+      <p>{index + 1} / {CARD_DEFS.length}<span className="catalog-swipe-hint"> · Geser kiri/kanan</span></p>
+      </div>
+      <section className="catalog-friends" aria-label="Kartu teman satu group">
+        <h3>Teman satu group <span>{definition.frameIndex === null ? "Bunga" : `Setepi ${definition.frameIndex}`}</span></h3>
+        <div className="catalog-friend-list">
+          {friends.map((friend) => {
+            const friendIndex = CARD_DEFS.findIndex((item) => item.id === friend.id);
+            return <button type="button" className="catalog-friend" key={friend.id}
+              onClick={() => setIndex(friendIndex)} aria-label={`Lihat ${baliName(friend.id)}`}>
+              <CardView card={{ instanceId: `friend-${friend.id}`, cardId: friend.id }} />
+              <strong>{baliName(friend.id)}</strong>
+              <small>{friend.suit === "honor" ? "Kartu bunga" : `${friend.suit} ${friend.rank}`}</small>
+            </button>;
+          })}
+          {friends.length === 0 && <p>Kartu ini tidak memiliki teman satu group.</p>}
+        </div>
+      </section>
     </section>
-    <div className="row"><button onClick={() => move(-1)}>← Sebelumnya</button><button onClick={() => move(1)}>Berikutnya →</button></div>
+    <div className="row catalog-controls"><button onClick={() => move(-1)}><ArrowLeftIcon size={18} aria-hidden="true" /> Sebelumnya</button><button onClick={() => move(1)}>Berikutnya <ArrowRightIcon size={18} aria-hidden="true" /></button></div>
   </main>;
 }
 

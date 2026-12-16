@@ -291,6 +291,7 @@ export function useOfflineGame() {
         humanName: opts.name || "Pemain",
         botCount: opts.botCount,
       });
+      game.profileGameKey = `offline:${globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`}`;
       void fetch("/api/offline-start", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ id: getOrCreatePlayerId() }), keepalive: true,

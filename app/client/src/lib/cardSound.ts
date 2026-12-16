@@ -35,6 +35,29 @@ export function playCardSound(action: "draw" | "discard") {
   source.start();
 }
 
+/** A soft two-note pop for social reactions. Audio plays only after browser audio is unlocked. */
+export function playReactionSound() {
+  if (context?.state !== "running") return;
+  const now = context.currentTime;
+  for (const [index, frequency] of [720, 980].entries()) {
+    const oscillator = context.createOscillator();
+    const gain = context.createGain();
+    const startAt = now + index * 0.045;
+    oscillator.type = "sine";
+    oscillator.frequency.setValueAtTime(frequency, startAt);
+    gain.gain.setValueAtTime(0.0001, startAt);
+    gain.gain.exponentialRampToValueAtTime(0.065, startAt + 0.012);
+    gain.gain.exponentialRampToValueAtTime(0.0001, startAt + 0.16);
+    oscillator.connect(gain).connect(context.destination);
+    oscillator.onended = () => {
+      oscillator.disconnect();
+      gain.disconnect();
+    };
+    oscillator.start(startAt);
+    oscillator.stop(startAt + 0.18);
+  }
+}
+
 export function playVictorySound() {
   if (context?.state !== "running") return;
   const startAt = context.currentTime + 0.025;
