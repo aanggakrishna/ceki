@@ -3,11 +3,17 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+      args:
+        VITE_SUPABASE_URL: ${VITE_SUPABASE_URL:-}
+        VITE_SUPABASE_PUBLISHABLE_KEY: ${VITE_SUPABASE_PUBLISHABLE_KEY:-}
     ports:
       - "${CEKI_PORT:-80}:80"
     environment:
       NODE_ENV: production
       PORT: 80
+      SUPABASE_URL: ${SUPABASE_URL:-}
+      SUPABASE_SERVICE_ROLE_KEY: ${SUPABASE_SERVICE_ROLE_KEY:-}
+      CEKI_ALLOWED_ORIGINS: ${CEKI_ALLOWED_ORIGINS:-http://localhost:5173,http://localhost:80}
     volumes:
       - ceki-data:/data
     init: true

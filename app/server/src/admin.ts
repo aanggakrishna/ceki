@@ -5,6 +5,15 @@ import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { CARD_DEFS } from "@ceki/shared";
+import {
+  initializeAdminData,
+  readCardCatalog,
+  readGameStats,
+  recordGameStat,
+  supabaseAdmin,
+  writeCardCatalog,
+  type CatalogSnapshot,
+} from "./supabase.js";
 
 const dir = resolve(process.env.CEKI_DATA_DIR || ".ceki-data");
 mkdirSync(dir, { recursive: true });
@@ -19,6 +28,11 @@ db.exec(`
 const increment = db.prepare("INSERT INTO counters VALUES (?,1) ON CONFLICT(key) DO UPDATE SET total=total+1");
 const register = db.prepare("INSERT OR IGNORE INTO players VALUES (?)");
 export function count(key: "rooms" | "online" | "offline" | "finished", ids: string[] = []) {
+  if (supabaseAdmin) {
+    const playerHashes = ids.map(id => createHash("sha256").update(id).digest("hex"));
+    void recordGameStat(key, playerHashes).catch(error => console.error("Statistik Supabase gagal disimpan", error));
+    return;
+  }
   try {
     increment.run(key);
     for (const id of ids) register.run(createHash("sha256").update(id).digest("hex"));
@@ -28,6 +42,7 @@ export function count(key: "rooms" | "online" | "offline" | "finished", ids: str
 }
 
 const defaults = Object.fromEntries(CARD_DEFS.map(c => [c.id, c.names.local_bali.primary]));
+let catalogSnapshot: CatalogSnapshot | null = null;
 const savedCatalog = db.prepare("SELECT names FROM catalog WHERE id=1").get() as { names: string } | undefined;
 if (!savedCatalog) {
   db.prepare("INSERT INTO catalog VALUES (1,?,0)").run(JSON.stringify(defaults));
@@ -38,8 +53,14 @@ if (!savedCatalog) {
   db.prepare("INSERT INTO migrations VALUES (?)").run("master-card-catalog-v2");
 }
 export function catalog() {
+  if (catalogSnapshot) return { names: { ...defaults, ...catalogSnapshot.names }, revision: catalogSnapshot.revision };
   const row = db.prepare("SELECT names, revision FROM catalog WHERE id=1").get()!;
   return { names: { ...defaults, ...JSON.parse(String(row.names)) }, revision: Number(row.revision) };
+}
+
+export async function initializeAdminStorage(): Promise<void> {
+  if (!supabaseAdmin) return;
+  catalogSnapshot = await initializeAdminData(defaults);
 }
 
 const sessions = new Map<string, number>();
@@ -105,12 +126,22 @@ export function management(active: () => number, notify: () => void) {
     res.clearCookie("ceki_admin", { path: "/api/admin" });
     res.sendStatus(204);
   });
-  api.get("/admin/dashboard", (_req, res) => {
+  api.get("/admin/dashboard", async (_req, res, next) => {
+    try {
+      const cloudCatalog = supabaseAdmin ? await readCardCatalog() : null;
+      if (cloudCatalog) catalogSnapshot = cloudCatalog;
+      const cloudStats = await readGameStats();
+      if (cloudStats) {
+        res.json({ ...catalog(), totals: { online: 0, offline: 0, rooms: 0, finished: 0,
+          ...cloudStats.counters, unique: cloudStats.unique, active: active() } });
+        return;
+      }
     const totals = Object.fromEntries(db.prepare("SELECT * FROM counters").all().map(r => [r.key, r.total]));
     res.json({ ...catalog(), totals: { online: 0, offline: 0, rooms: 0, finished: 0, ...totals,
       unique: db.prepare("SELECT count(*) AS n FROM players").get()!.n, active: active() } });
+    } catch (error) { next(error); }
   });
-  api.put("/admin/cards", (req, res) => {
+  api.put("/admin/cards", async (req, res, next) => {
     const { names, revision } = req.body ?? {};
     if (!names || !Number.isSafeInteger(revision) || Object.keys(names).length !== CARD_DEFS.length)
       return void res.sendStatus(400);
@@ -121,11 +152,19 @@ export function management(active: () => number, notify: () => void) {
         return void res.sendStatus(400);
       clean[id] = value.trim();
     }
-    const saved = db.prepare("UPDATE catalog SET names=?, revision=revision+1 WHERE id=1 AND revision=?")
-      .run(JSON.stringify(clean), revision);
-    if (!saved.changes) return void res.sendStatus(409);
-    notify();
-    res.json(catalog());
+    try {
+      if (supabaseAdmin) {
+        const saved = await writeCardCatalog(clean, revision);
+        if (!saved) return void res.sendStatus(409);
+        catalogSnapshot = saved;
+      } else {
+        const saved = db.prepare("UPDATE catalog SET names=?, revision=revision+1 WHERE id=1 AND revision=?")
+          .run(JSON.stringify(clean), revision);
+        if (!saved.changes) return void res.sendStatus(409);
+      }
+      notify();
+      res.json(catalog());
+    } catch (error) { next(error); }
   });
   return api;
 }

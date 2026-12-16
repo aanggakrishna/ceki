@@ -13,6 +13,7 @@ Game kartu Ceki Bali — **multiplayer realtime** + **offline vs bot**.
 - Drag-drop urutkan hand
 - Room online: create / join, owner start (≥2, maks 5)
 - Offline: 1 manusia + 1–4 bot
+- Supabase Auth guest sessions, optional email account linking, room snapshots, and PWA support (requires project configuration)
 
 ## Jalankan
 
@@ -55,6 +56,28 @@ app/
 ```
 
 Aset kartu di-copy ke `client/public/cards` lewat `npm run copy-assets`.
+
+## Menyiapkan Supabase dan PWA
+
+Migrasi database ada di `supabase/migrations/`. Terapkan berurutan `0001_game_persistence.sql` sampai `0009_fix_daily_checkin_ambiguity.sql` ke project Supabase sebelum menjalankan seluruh fitur. Migrasi menyiapkan profil, snapshot room, riwayat, leaderboard, pertemanan, notifikasi, check-in, tantangan harian deterministik, lokasi komunitas, avatar, dan tautan profil publik. Hasil latihan melawan bot tetap lokal dan tidak masuk riwayat atau statistik. Lokasi GPS hanya diminta setelah pemain memilih berbagi. Database membulatkan koordinat ke kisi 0,1 derajat, tidak pernah mengembalikan koordinat tersebut, dan hanya RPC pencarian sekitar yang menggunakannya. Daerah juga bisa dipilih manual. Tantangan harian berganti menurut pola enam hari yang berulang sepanjang bulan dan hadiah poin hanya klaim satu kali per tantangan/hari. Poin disiapkan sebagai progres dan kosmetik non-tunai, tidak untuk taruhan, transfer, atau penukaran uang. Kode dan nama publik tidak menampilkan email. Snapshot room berisi kartu privat dan akses klien langsung dicabut oleh RLS. Server game menggunakan service-role key.
+
+Jika migrasi sebelumnya belum dijalankan, buka Supabase Dashboard → SQL Editor, lalu jalankan file migrasi satu per satu sesuai urutan. Tautan profil dan pengecualian statistik bot ada pada [0007_online_only_stats.sql](supabase/migrations/0007_online_only_stats.sql). Jika penyimpanan profil menampilkan pelanggaran constraint `profiles_avatar_style_check`, jalankan [0008_avatar_style_ids.sql](supabase/migrations/0008_avatar_style_ids.sql) di SQL Editor untuk menyelaraskan ID avatar. Jika fungsi check-in harian menampilkan kolom `current_streak` ambigu, jalankan [0009_fix_daily_checkin_ambiguity.sql](supabase/migrations/0009_fix_daily_checkin_ambiguity.sql).
+
+Mode Ceki Kilat memasangkan pemain ke room lima kursi. Jika kursi belum lengkap setelah dua menit, server mengisi kursi kosong dengan pemain komputer bernama acak lalu memulai permainan. Identitas internal tetap bertipe bot, sedangkan tampilan meja memperlakukannya seperti pemain biasa.
+
+Untuk Docker lokal, salin `.env.example` dari root repo menjadi `.env`, lalu isi URL project, publishable key untuk browser, dan service-role key untuk server. Jangan masukkan service-role key ke variabel `VITE_*`. `docker compose up --build` hanya menyematkan URL dan publishable key ke frontend. Tanpa environment Supabase, aplikasi tetap berjalan dalam mode lama dan room online belum tersimpan ke database cloud.
+
+Jika Auth sudah dikonfigurasi, klien otomatis membuat identitas tamu. Pemain dapat menautkan akun tamu ke Google atau masuk dengan Google dari halaman depan. Aktifkan anonymous sign-ins dan manual identity linking di pengaturan Supabase Auth. Aktifkan provider Google, isi OAuth Client ID/Secret dari Google Cloud, lalu atur URL callback Supabase (`https://<project-ref>.supabase.co/auth/v1/callback`) di Google Cloud. Tambahkan URL aplikasi lokal dan domain produksi ke daftar redirect URL yang diizinkan Supabase. Akun tamu akan ditautkan ke Google agar identitas dan progresnya tetap sama.
+
+Pemain dengan akun permanen dapat membuka halaman profil dari tombol akun di landing atau navigasi mobile. Di sana pemain melihat dan menyalin kode unik, mengganti nama tampilan, serta melihat ringkasan menang, kalah, Nyapih, Ngandang, Ngambah, mode permainan, dan 60 hasil terakhir. Nama profil dipakai sebagai nama publik dan disinkronkan saat masuk dari perangkat lain. Hasil online ditulis server, hasil lawan bot ditulis untuk akun yang sedang masuk. Riwayat dimulai setelah migrasi 0002 diterapkan, hasil pertandingan lama tidak dapat dipulihkan.
+
+Menu **Komunitas** di navigasi mobile menyediakan leaderboard harian, bulanan, dan tahunan, pencarian pemain berdasarkan awalan nama atau kode, profil statistik publik, permintaan teman, status online, serta undangan ke meja tunggu. Data dibatasi di sisi database melalui RPC dan leaderboard maksimal 50 baris. Status online menggunakan socket game yang sudah tersedia, tanpa polling berkala.
+
+Avatar menggunakan DiceBear yang dirender lokal sebagai SVG. Pengguna memilih salah satu dari empat gaya dan membuat variasi karakter baru tanpa mengunggah gambar atau mengirim data ke layanan avatar pihak ketiga. Avatar dimuat saat komponen profil/komunitas dibuka.
+
+PWA menyimpan app shell dan aset lokal berversi untuk akses offline. API dan Socket.IO tidak dimasukkan ke cache. Pembaruan menunggu persetujuan pemain agar pertandingan tidak dimuat ulang tiba-tiba.
+
+Room yang tersimpan dapat dipulihkan setelah server restart. Untuk saat ini jalankan satu replika server game. Banyak replika memerlukan Socket.IO adapter bersama dan mutasi room yang dikoordinasikan agar state tidak saling menimpa.
 
 ## Kartu: lokal, bukan online
 

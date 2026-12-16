@@ -5,6 +5,8 @@ WORKDIR /opt/ceki
 COPY . .
 
 WORKDIR /opt/ceki/app
+ARG VITE_SUPABASE_URL=
+ARG VITE_SUPABASE_PUBLISHABLE_KEY=
 RUN npm ci && npm run build && npm prune --omit=dev --ignore-scripts
 
 ENV NODE_ENV=production

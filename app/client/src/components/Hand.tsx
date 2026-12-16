@@ -8,6 +8,8 @@ import {
 import { CSS } from "@dnd-kit/utilities";
 import { type CardInstance, type Meld } from "@ceki/shared";
 import { CardView } from "./CardView";
+import { LockSimpleIcon } from "@phosphor-icons/react";
+import { PlayerAvatar } from "./PlayerAvatar";
 
 function SortableCard({
   card,
@@ -54,13 +56,15 @@ function SortableCard({
         onClick={() => onSelect(card.instanceId)}
       />
       {group && <span className="meld-tag">{group.label} {group.index}</span>}
-      {locked && <span className="lock-tag" title="Belum boleh dibuang: kartu yang sama diambil pemain berikutnya" aria-hidden="true">🔒</span>}
+      {locked && <span className="lock-tag" title="Belum boleh dibuang: kartu yang sama diambil pemain berikutnya" aria-hidden="true"><LockSimpleIcon size={13} weight="fill" /></span>}
     </div>
   );
 }
 
 interface Props {
   cards: CardInstance[];
+  playerId?: string;
+  playerName?: string;
   selectedId: string | null;
   onSelect: (id: string | null) => void;
   /** Called when local reorder happens (parent DnD may also call) */
@@ -77,6 +81,8 @@ interface Props {
 
 export function Hand({
   cards,
+  playerId,
+  playerName = "Anda",
   selectedId,
   onSelect,
   handRef,
@@ -99,6 +105,10 @@ export function Hand({
       <div className="hand-area" ref={handRef as React.RefObject<HTMLDivElement>}>
         <div className="hand-toolbar">
           <h3>{cards.length} kartu</h3>
+          {playerId && <span className="hand-player-identity" data-reaction-avatar={playerId}>
+            <PlayerAvatar name={playerName} avatar_style="lorelei-neutral" avatar_seed={playerId} className="hand-player-avatar" />
+            <span>{playerName}</span>
+          </span>}
           {selected && <strong className="hand-name" aria-live="polite">{baliName(selected.cardId)}</strong>}
           <p className="hint hand-hint hide-compact">
             Geser untuk menyusun · Pilih kartu untuk melihat namanya
@@ -109,7 +119,7 @@ export function Hand({
               className="danger discard-selected-btn"
               onClick={onDiscardSelected}
             >
-              {blockedIds?.has(selectedId) ? "🔒 Terkunci" : "Buang"}
+              {blockedIds?.has(selectedId) ? <><LockSimpleIcon size={14} weight="fill" aria-hidden="true" /> Terkunci</> : "Buang"}
             </button>
           )}
         </div>

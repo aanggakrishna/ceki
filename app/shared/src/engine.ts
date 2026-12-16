@@ -198,6 +198,10 @@ export function startGame(state: FullGameState): ActionResult {
   for (const p of s.players) {
     p.hand = deck.splice(0, HAND_SIZE);
   }
+  s.challengeModes = Object.fromEntries(s.players.map((p) => {
+    const waiting = getWaitingType(p.hand);
+    return [p.id, { mecari: waiting === "mecari", nyaga: waiting === "nyaga" }];
+  }));
   s.stock = deck;
   s.discardPiles = Object.fromEntries(s.players.map((p) => [p.id, []]));
   s.discardOrder = [];
@@ -255,6 +259,18 @@ export function applyAction(
   action: GameAction
 ): ActionResult {
   const s = cloneState(state);
+  const finishAction = (): ActionResult => {
+    s.challengeModes ??= {};
+    for (const player of s.players) {
+      const waiting = getWaitingType(player.hand);
+      const previous = s.challengeModes[player.id] ?? { mecari: false, nyaga: false };
+      s.challengeModes[player.id] = {
+        mecari: previous.mecari || waiting === "mecari",
+        nyaga: previous.nyaga || waiting === "nyaga",
+      };
+    }
+    return { ok: true, state: s };
+  };
 
   if (s.pausedById) {
     return { ok: false, error: "Permainan sedang dijeda", state: s };
@@ -340,7 +356,7 @@ export function applyAction(
             s.result = i === 0 && win.last.kind === "soca" ? "Ngandang" : "Ngambah";
             s.turnDeadlineAt = null;
             s.lastAction = player.name + " · " + s.result;
-            return { ok: true, state: s };
+            return finishAction();
           }
           actor.hand.push(card);
           s.drawnCard = card;
@@ -354,13 +370,13 @@ export function applyAction(
           s.turnDeadlineAt = null;
           s.drawnCard = null;
           s.drawSource = null;
-          return { ok: true, state: s };
+          return finishAction();
         }
       }
       s.phase = "turn_must_discard";
       // A non-winning draw starts the discard timer.
       s.turnDeadlineAt = Date.now() + TURN_TIMEOUT_MS;
-      return { ok: true, state: s };
+      return finishAction();
     }
 
     case "DISCARD": {
@@ -396,7 +412,7 @@ export function applyAction(
       s.drawSource = null;
       s.lastAction = `${actor.name} discarded`;
       advanceTurn(s);
-      return { ok: true, state: s };
+      return finishAction();
     }
 
     case "DECLARE_WIN":
@@ -545,10 +561,11 @@ export function toPublicState(state: FullGameState): PublicGameState {
     phase: state.phase,
     dealStartedAt: state.dealStartedAt,
     readyAt: state.readyAt,
+    quickMatchStartedAt: state.quickMatchStartedAt,
     players: state.players.map((p) => ({
       id: p.id,
       name: p.name,
-      kind: p.kind,
+      kind: state.quickMatchStartedAt ? "human" : p.kind,
       seat: p.seat,
       handCount: p.hand.length,
       waitingType: getWaitingType(p.hand),

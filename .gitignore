@@ -23,6 +23,7 @@ app/shared/data/
 # env / OS / IDE
 .env
 .env.*
+!**/.env.example
 .DS_Store
 *.log
 .vscode/

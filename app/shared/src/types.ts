@@ -47,6 +47,7 @@ export type TableActionNotice = {
   at: number;
   cooldownUntil: number;
 };
+export type PlayerReaction = { id: string; playerId: string; playerName: string; emoji: string; at: number };
 export type WaitingType = "mecari" | "nyaga";
 
 export type RoomVisibility = "public" | "private";
@@ -72,6 +73,7 @@ export interface PublicGameState {
   phase: GamePhase;
   dealStartedAt?: number;
   readyAt?: number;
+  quickMatchStartedAt?: number;
   players: Array<{
     id: string;
     name: string;
@@ -144,9 +146,13 @@ export interface PrivateView {
 }
 
 export interface FullGameState {
+  /** Stable client-generated key for linking one offline result to profile history. */
+  profileGameKey?: string;
   phase: GamePhase;
   dealStartedAt?: number;
   readyAt?: number;
+  quickMatchStartedAt?: number;
+  challengeModes?: Record<string, { mecari: boolean; nyaga: boolean }>;
   players: Player[];
   currentSeat: number;
   stock: CardInstance[];

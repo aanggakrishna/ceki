@@ -5,6 +5,7 @@ import type {
   PrivateView,
   PublicGameState,
   PublicRoomInfo,
+  PlayerReaction,
   RoomVisibility,
   TableActionKind,
   TableActionNotice,
@@ -15,6 +16,7 @@ import {
   loadOnlineSession,
   saveOnlineSession,
 } from "../lib/persist";
+import { ensureSupabaseSession, supabase } from "../lib/supabase";
 
 type SyncPayload = {
   serverNow?: number;
@@ -32,6 +34,17 @@ type RoomResult = {
 };
 
 export type RematchInvite = { code: string; fromName: string; roomName: string };
+export type FriendGameInvite = { id: string; fromName: string; playerCode: string; roomName: string; code: string };
+type FriendActionResult = { ok: boolean; error?: string; delivered?: boolean };
+type VoicePeerSignal = { type: "description"; description: RTCSessionDescriptionInit } | { type: "candidate"; candidate: RTCIceCandidateInit };
+type VoiceSignalPayload = { fromPlayerId: string; signal: VoicePeerSignal };
+
+function getVoiceIceServers(): RTCConfiguration {
+  const iceServers: RTCIceServer[] = [{ urls: "stun:stun.l.google.com:19302" }];
+  const turnUrl = import.meta.env.VITE_TURN_URL as string | undefined;
+  if (turnUrl) iceServers.push({ urls: turnUrl.split(",").map((url) => url.trim()), username: import.meta.env.VITE_TURN_USERNAME as string | undefined, credential: import.meta.env.VITE_TURN_CREDENTIAL as string | undefined });
+  return { iceServers };
+}
 
 function socketUrl(): string | undefined {
   const env = import.meta.env.VITE_SOCKET_URL as string | undefined;
@@ -52,29 +65,138 @@ export function useOnlineGame() {
   const [rematchInvite, setRematchInvite] = useState<RematchInvite | null>(null);
   const [tableActionNotice, setTableActionNotice] = useState<TableActionNotice | null>(null);
   const [tableActionCooldownUntil, setTableActionCooldownUntil] = useState(0);
+  const [playerReaction, setPlayerReaction] = useState<PlayerReaction | null>(null);
+  const [voiceOn, setVoiceOn] = useState(false);
+  const [voiceBusy, setVoiceBusy] = useState(false);
+  const [voiceError, setVoiceError] = useState("");
+  const voiceOnRef = useRef(false);
+  const currentPlayerIdRef = useRef<string | null>(null);
+  const currentPlayersRef = useRef<PublicGameState["players"]>([]);
+  const voicePeersRef = useRef(new Map<string, RTCPeerConnection>());
+  const voiceStreamRef = useRef<MediaStream | null>(null);
+  const voiceAudioRef = useRef(new Map<string, HTMLAudioElement>());
+  const pendingIceRef = useRef(new Map<string, RTCIceCandidateInit[]>());
+  const voiceHelloRef = useRef<(from: { playerId: string; playerName: string }) => void>(() => undefined);
+  const voiceSignalRef = useRef<(payload: VoiceSignalPayload) => void>(() => undefined);
+  const [friendPresence, setFriendPresence] = useState<Record<string, boolean>>({});
+  const [friendGameInvite, setFriendGameInvite] = useState<FriendGameInvite | null>(null);
   const rejoinAttempted = useRef(false);
+  const watchedFriendIdsRef = useRef<string[]>([]);
+
+  const relayVoice = (playerId: string, signal: VoicePeerSignal) => {
+    socketRef.current?.emit("voice:signal", { toPlayerId: playerId, signal });
+  };
+  const ensureVoicePeer = (remoteId: string): RTCPeerConnection => {
+    const existing = voicePeersRef.current.get(remoteId);
+    if (existing) return existing;
+    const pc = new RTCPeerConnection(getVoiceIceServers());
+    pc.addTransceiver("audio", { direction: "sendrecv" });
+    pc.onicecandidate = (event) => { if (event.candidate) relayVoice(remoteId, { type: "candidate", candidate: event.candidate.toJSON() }); };
+    pc.ontrack = (event) => {
+      const audio = voiceAudioRef.current.get(remoteId) ?? document.createElement("audio");
+      audio.autoplay = true;
+      audio.srcObject = event.streams[0] ?? new MediaStream([event.track]);
+      voiceAudioRef.current.set(remoteId, audio);
+      void audio.play().catch(() => setVoiceError("Ketuk tombol mikrofon agar audio teman dapat diputar."));
+    };
+    pc.onconnectionstatechange = () => {
+      if (pc.connectionState === "failed" || pc.connectionState === "closed") {
+        pc.close(); voicePeersRef.current.delete(remoteId); voiceAudioRef.current.delete(remoteId);
+      }
+    };
+    const track = voiceStreamRef.current?.getAudioTracks()[0];
+    if (track) void pc.getTransceivers().find((transceiver) => transceiver.receiver.track.kind === "audio")?.sender.replaceTrack(track);
+    voicePeersRef.current.set(remoteId, pc);
+    return pc;
+  };
+  const sendVoiceOffer = async (remoteId: string) => {
+    const pc = ensureVoicePeer(remoteId);
+    if (pc.signalingState !== "stable") return;
+    const offer = await pc.createOffer();
+    await pc.setLocalDescription(offer);
+    if (pc.localDescription) relayVoice(remoteId, { type: "description", description: pc.localDescription.toJSON() });
+  };
+  voiceHelloRef.current = ({ playerId: remoteId }) => {
+    const ownId = currentPlayerIdRef.current;
+    if (ownId && ownId.localeCompare(remoteId) < 0) void sendVoiceOffer(remoteId).catch(() => undefined);
+  };
+  voiceSignalRef.current = (payload) => {
+    void (async () => {
+      const pc = ensureVoicePeer(payload.fromPlayerId);
+      if (payload.signal.type === "description" && payload.signal.description) {
+        const description = payload.signal.description;
+        await pc.setRemoteDescription(description);
+        const ice = pendingIceRef.current.get(payload.fromPlayerId) ?? [];
+        pendingIceRef.current.delete(payload.fromPlayerId);
+        for (const candidate of ice) await pc.addIceCandidate(candidate);
+        if (description.type === "offer") {
+          const answer = await pc.createAnswer();
+          await pc.setLocalDescription(answer);
+          if (pc.localDescription) relayVoice(payload.fromPlayerId, { type: "description", description: pc.localDescription.toJSON() });
+        }
+      } else if (payload.signal.type === "candidate" && payload.signal.candidate) {
+        if (pc.remoteDescription) await pc.addIceCandidate(payload.signal.candidate);
+        else pendingIceRef.current.set(payload.fromPlayerId, [...(pendingIceRef.current.get(payload.fromPlayerId) ?? []), payload.signal.candidate]);
+      }
+    })().catch(() => setVoiceError("Koneksi suara belum tersambung. Coba matikan lalu aktifkan mikrofon lagi."));
+  };
+  const stopVoiceResources = () => {
+    voiceStreamRef.current?.getTracks().forEach((track) => track.stop());
+    voiceStreamRef.current = null;
+    voicePeersRef.current.forEach((pc) => pc.close());
+    voicePeersRef.current.clear();
+    voiceAudioRef.current.forEach((audio) => { audio.pause(); audio.srcObject = null; });
+    voiceAudioRef.current.clear();
+    pendingIceRef.current.clear();
+  };
 
   const wireSocket = useCallback((socket: Socket) => {
     socket.on("cards:updated", updateCardNames);
     socket.on("room:rematch-invite", (invite: RematchInvite) => setRematchInvite(invite));
+    socket.on("friends:presence", (update: { userId: string; online: boolean }) => {
+      if (!update?.userId) return;
+      setFriendPresence((current) => ({ ...current, [update.userId]: Boolean(update.online) }));
+    });
+    socket.on("friends:game-invite", (invite: FriendGameInvite) => setFriendGameInvite(invite));
     socket.on("game:table-action-notice", (notice: TableActionNotice) => {
       const offset = Date.now() - notice.at;
       setTableActionNotice({ ...notice, at: Date.now(), cooldownUntil: notice.cooldownUntil + offset });
       setTableActionCooldownUntil(notice.cooldownUntil + offset);
     });
-    socket.on("connect", () => setConnected(true));
+    socket.on("game:player-reaction", (reaction: PlayerReaction) => setPlayerReaction(reaction));
+    socket.on("voice:hello", (payload: { playerId: string; playerName: string }) => voiceHelloRef.current(payload));
+    socket.on("voice:signal", (payload: VoiceSignalPayload) => voiceSignalRef.current(payload));
+    socket.on("connect", () => {
+      setConnected(true);
+      setError(null);
+      if (watchedFriendIdsRef.current.length) {
+        socket.emit("friends:watch", { playerIds: watchedFriendIdsRef.current }, (res: { ok: boolean; online?: Record<string, boolean> }) => {
+          if (res?.ok && res.online) setFriendPresence(res.online);
+        });
+      }
+    });
     socket.on("disconnect", () => {
       rejoinAttempted.current = false;
       setConnected(false);
       setRejoining(false);
+      voiceOnRef.current = false;
+      setVoiceOn(false);
+      stopVoiceResources();
+    });
+    socket.on("connect_error", (err: Error) => {
+      setConnected(false);
+      setError(err.message || "Koneksi ke server gagal.");
     });
     socket.on("game:sync", (payload: SyncPayload) => {
       const offset = payload.serverNow ? Date.now() - payload.serverNow : 0;
       const state = payload.public;
+      currentPlayerIdRef.current = payload.playerId;
+      currentPlayersRef.current = state.players;
       setTableActionCooldownUntil(payload.tableActionCooldownUntil ? payload.tableActionCooldownUntil + offset : 0);
       setPublicState({
         ...state,
         readyAt: state.readyAt ? state.readyAt + offset : state.readyAt,
+        quickMatchStartedAt: state.quickMatchStartedAt ? state.quickMatchStartedAt + offset : state.quickMatchStartedAt,
         dealStartedAt: state.dealStartedAt ? state.dealStartedAt + offset : state.dealStartedAt,
         turnDeadlineAt: state.turnDeadlineAt ? state.turnDeadlineAt + offset : null,
         pauseDeadlineAt: state.pauseDeadlineAt ? state.pauseDeadlineAt + offset : null,
@@ -102,13 +224,31 @@ export function useOnlineGame() {
   useEffect(() => {
     const socket = io(socketUrl(), {
       path: "/socket.io",
+      autoConnect: false,
+      auth: (callback) => {
+        void ensureSupabaseSession()
+          .then((session) => callback(session ? { accessToken: session.access_token } : {}))
+          .catch((err: unknown) => {
+            setError(err instanceof Error ? err.message : "Gagal menyiapkan autentikasi.");
+            callback({});
+          });
+      },
       tryAllTransports: true,
       transports: ["websocket", "polling"],
     });
     socketRef.current = socket;
     wireSocket(socket);
+    socket.connect();
+
+    const authSubscription = supabase?.auth.onAuthStateChange((event) => {
+      if (event === "INITIAL_SESSION") return;
+      // Send the refreshed identity to Socket.IO after guest linking or sign-in.
+      socket.disconnect();
+      socket.connect();
+    }).data.subscription;
 
     return () => {
+      authSubscription?.unsubscribe();
       socket.disconnect();
       socketRef.current = null;
     };
@@ -294,6 +434,79 @@ export function useOnlineGame() {
     });
   }, []);
 
+  const quickMatch = useCallback((name: string): Promise<RoomResult> => {
+    setError(null);
+    return new Promise((resolve) => {
+      const sock = socketRef.current;
+      if (!sock?.connected) {
+        const err = "Belum terhubung ke server";
+        setError(err);
+        resolve({ ok: false, error: err });
+        return;
+      }
+      const clientId = getOrCreatePlayerId();
+      clientIdRef.current = clientId;
+      sock.emit("room:quick-match", { name, clientId }, (res: { ok: boolean; error?: string; playerId?: string; public?: PublicGameState; private?: PrivateView | null; code?: string }) => {
+        if (!res?.ok) {
+          setError(res?.error ?? "Gagal mencari meja");
+          resolve({ ok: false, error: res?.error });
+          return;
+        }
+        setPlayerId(res.playerId ?? null);
+        if (res.public) setPublicState(res.public);
+        if (res.private !== undefined) setPrivateView(res.private);
+        const code = res.code ?? res.public?.roomCode;
+        if (code && res.playerId) saveOnlineSession({ roomCode: code, playerId: res.playerId, name });
+        resolve({ ok: true, code, playerId: res.playerId });
+      });
+    });
+  }, []);
+
+  const watchFriends = useCallback((ids: string[]) => {
+    const cleanIds = [...new Set(ids.filter((id) => /^[0-9a-f-]{36}$/i.test(id)))].slice(0, 150);
+    watchedFriendIdsRef.current = cleanIds;
+    const socket = socketRef.current;
+    if (!socket?.connected) {
+      if (!cleanIds.length) setFriendPresence({});
+      return;
+    }
+    socket.emit("friends:watch", { playerIds: cleanIds }, (res: { ok: boolean; online?: Record<string, boolean>; error?: string }) => {
+      if (res?.ok) setFriendPresence(res.online ?? {});
+    });
+  }, []);
+
+  const inviteFriendToRoom = useCallback(async (friendId: string, roomCode: string): Promise<FriendActionResult> => {
+    if (!supabase) return { ok: false, error: "Akun komunitas belum aktif." };
+    const { data, error: inviteError } = await supabase.rpc("send_friend_game_invite", {
+      p_player_id: friendId,
+      p_room_code: roomCode,
+    });
+    if (inviteError) return { ok: false, error: inviteError.message };
+    const invitation = Array.isArray(data) ? data[0] : data;
+    if (!invitation?.invite_id) return { ok: false, error: "Undangan tidak berhasil disimpan." };
+    const socket = socketRef.current;
+    if (!socket?.connected) return { ok: true, delivered: false };
+    return new Promise((resolve) => {
+      socket.emit("friends:deliver-invite", { inviteId: invitation.invite_id }, (res: FriendActionResult) => {
+        resolve({ ok: true, delivered: Boolean(res?.delivered) });
+      });
+    });
+  }, []);
+
+  const answerFriendGameInvite = useCallback(async (inviteId: string, accept: boolean): Promise<FriendActionResult> => {
+    if (!supabase) return { ok: false, error: "Akun komunitas belum aktif." };
+    const { data, error: answerError } = await supabase.rpc("answer_friend_game_invite", {
+      p_invite_id: inviteId,
+      p_accept: accept,
+    });
+    if (answerError) return { ok: false, error: answerError.message };
+    if (!data) return { ok: false, error: "Undangan sudah kedaluwarsa." };
+    setFriendGameInvite((current) => current?.id === inviteId ? null : current);
+    return { ok: true };
+  }, []);
+
+  const dismissFriendGameInvite = useCallback(() => setFriendGameInvite(null), []);
+
   /** Owner only: fill an empty lobby seat with a bot. */
   const addBot = useCallback(() => {
     socketRef.current?.emit("room:add-bot", {}, (res: { ok: boolean; error?: string }) => {
@@ -368,6 +581,13 @@ export function useOnlineGame() {
     });
   }, [rejoining]);
 
+  const sendPlayerReaction = useCallback((emoji: string): boolean => {
+    const socket = socketRef.current;
+    if (!socket?.connected || rejoining) return false;
+    socket.emit("game:player-reaction", { emoji });
+    return true;
+  }, [rejoining]);
+
   const pause = useCallback(() => {
     if (!socketRef.current?.connected || rejoining) return;
     socketRef.current.emit("game:pause", {}, (res: { ok: boolean; error?: string }) => {
@@ -427,12 +647,59 @@ export function useOnlineGame() {
 
   const declineRematch = useCallback(() => setRematchInvite(null), []);
 
+  const toggleVoice = useCallback(async () => {
+    if (voiceOnRef.current) {
+      voiceStreamRef.current?.getAudioTracks().forEach((track) => track.stop());
+      voiceStreamRef.current = null;
+      voiceOnRef.current = false;
+      setVoiceOn(false);
+      setVoiceBusy(false);
+      return;
+    }
+    if (!socketRef.current?.connected || !currentPlayerIdRef.current) {
+      setVoiceError("Masuk ke room online terlebih dahulu untuk memakai suara.");
+      return;
+    }
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setVoiceError("Browser ini tidak mendukung akses mikrofon. Buka melalui HTTPS.");
+      return;
+    }
+    setVoiceBusy(true);
+    setVoiceError("");
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }, video: false });
+      voiceStreamRef.current = stream;
+      voiceOnRef.current = true;
+      setVoiceOn(true);
+      voicePeersRef.current.forEach((pc) => {
+        const transceiver = pc.getTransceivers().find((item) => item.receiver.track.kind === "audio");
+        if (transceiver) void transceiver.sender.replaceTrack(stream.getAudioTracks()[0] ?? null);
+      });
+      socketRef.current?.emit("voice:hello", { playerName: publicState?.players.find((player) => player.id === currentPlayerIdRef.current)?.name ?? "Pemain" });
+      const ownId = currentPlayerIdRef.current;
+      for (const player of currentPlayersRef.current) {
+        if (ownId && player.id !== ownId && ownId.localeCompare(player.id) < 0) await sendVoiceOffer(player.id);
+      }
+    } catch (error) {
+      voiceOnRef.current = false;
+      setVoiceOn(false);
+      setVoiceError(error instanceof Error && error.name === "NotAllowedError"
+        ? "Izin mikrofon ditolak. Aktifkan izin mikrofon di browser lalu coba lagi."
+        : error instanceof Error ? error.message : "Tidak dapat mengaktifkan mikrofon.");
+    } finally {
+      setVoiceBusy(false);
+    }
+  }, [publicState]);
+
   const reorder = useCallback((order: string[]) => {
     if (!socketRef.current?.connected || rejoining) return;
     socketRef.current?.emit("hand:reorder", { order });
   }, [rejoining]);
 
   const leave = useCallback(() => {
+    voiceOnRef.current = false;
+    setVoiceOn(false);
+    stopVoiceResources();
     setPublicState(null);
     setPrivateView(null);
     setPlayerId(null);
@@ -468,6 +735,7 @@ export function useOnlineGame() {
     startCountdown,
     createRoom,
     joinRoom,
+    quickMatch,
     rejoin,
     startRoom,
     addBot,
@@ -478,9 +746,21 @@ export function useOnlineGame() {
     sendTableAction,
     tableActionNotice,
     tableActionCooldownUntil,
+    playerReaction,
+    sendPlayerReaction,
+    voiceOn,
+    voiceBusy,
+    voiceError,
+    toggleVoice,
     pause,
     resume,
     rematchInvite,
+    friendPresence,
+    friendGameInvite,
+    watchFriends,
+    inviteFriendToRoom,
+    answerFriendGameInvite,
+    dismissFriendGameInvite,
     requestRematch,
     acceptRematch,
     declineRematch,
