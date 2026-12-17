@@ -7,12 +7,12 @@ import type { RoomVisibility } from "@ceki/shared";
 import { AccountAccess } from "./components/AccountAccess";
 import { ProfileSetup } from "./components/ProfileSetup";
 import { PlayerAvatar } from "./components/PlayerAvatar";
-import { ArrowLeftIcon, ArrowRightIcon, ArrowSquareOutIcon, BellIcon, CardsThreeIcon, ClubIcon, HouseIcon, LightningIcon, SparkleIcon, UserCircleIcon, UsersThreeIcon, XIcon } from "@phosphor-icons/react";
+import { ArrowClockwiseIcon, ArrowLeftIcon, ArrowRightIcon, BellIcon, BookOpenTextIcon, CardsThreeIcon, CaretRightIcon, ClipboardTextIcon, ClubIcon, GlobeIcon, HouseIcon, LightningIcon, LockSimpleIcon, MagnifyingGlassIcon, RobotIcon, ShareNetworkIcon, SignInIcon, SlidersHorizontalIcon, SparkleIcon, TextboxIcon, UserIcon, UserPlusIcon, UsersIcon, UsersThreeIcon, XIcon, CopyIcon } from "@phosphor-icons/react";
 import { supabase } from "./lib/supabase";
 import type { GameInviteRow } from "./components/CommunityPage";
-import { PageBackButton } from "./components/PageBackButton";
 import { AdSpace } from "./components/AdSpace";
 import { CardView } from "./components/CardView";
+import { CekiFlower, RdBackdrop, RdHeader, TempleScene } from "./components/redesign/Decor";
 import { SplashIntro } from "./components/SplashIntro";
 import { getBrowserValue, setBrowserValue } from "./lib/browserStorage";
 import { useOfflineGame } from "./hooks/useOfflineGame";
@@ -35,10 +35,18 @@ type Screen =
   | "online-lobby"
   | "online-play"
   | "join-link"
-  | "shared-profile";
+  | "shared-profile"
+  | "quick-match"
+  | "notifications";
+
+const SCREENS: Screen[] = ["home", "catalog", "profile", "community", "offline-setup", "offline-play", "online-lobby", "online-play", "join-link", "shared-profile", "quick-match", "notifications"];
+const ROOM_CODE_LENGTH = 4;
+const ROOM_CODE_PATTERN = /[^A-HJ-NP-Z2-9]/g;
+type NavTab = "home" | "catalog" | "public" | "community" | "profile";
 
 const CommunityPage = lazy(() => import("./components/CommunityPage").then((module) => ({ default: module.CommunityPage })));
 const FriendInviteModal = lazy(() => import("./components/CommunityPage").then((module) => ({ default: module.FriendInviteModal })));
+const FriendPickerModal = lazy(() => import("./components/CommunityPage").then((module) => ({ default: module.FriendPickerModal })));
 const NotificationCenter = lazy(() => import("./components/NotificationCenter").then((module) => ({ default: module.NotificationCenter })));
 const ProfilePage = lazy(() => import("./components/ProfilePage").then((module) => ({ default: module.ProfilePage })));
 const GameTable = lazy(() => import("./components/GameTable").then((module) => ({ default: module.GameTable })));
@@ -50,7 +58,21 @@ function getProfileCodeFromUrl(): string | null {
 }
 
 function isScreen(value: string | null): value is Screen {
-  return Boolean(value && ["home", "catalog", "profile", "community", "offline-setup", "offline-play", "online-lobby", "online-play", "join-link", "shared-profile"].includes(value));
+  return Boolean(value && (SCREENS as string[]).includes(value));
+}
+
+function wait(ms: number) {
+  return new Promise<void>((resolve) => window.setTimeout(resolve, ms));
+}
+
+/** Accepts a bare code or a pasted invite link and returns a clean room code. */
+function extractRoomCode(text: string): string {
+  const trimmed = text.trim();
+  try {
+    const fromUrl = new URL(trimmed).searchParams.get("room");
+    if (fromUrl) return fromUrl.toUpperCase().replace(ROOM_CODE_PATTERN, "").slice(0, ROOM_CODE_LENGTH);
+  } catch { /* Not a link; treat it as a typed code. */ }
+  return trimmed.toUpperCase().replace(ROOM_CODE_PATTERN, "").slice(0, ROOM_CODE_LENGTH);
 }
 
 function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
@@ -70,7 +92,6 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
       setSharedProfileCode(null);
     }
   }, []);
-  const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [unreadNotifications, setUnreadNotifications] = useState(0);
   const [accountPromptVersion, setAccountPromptVersion] = useState(0);
   const [name, setName] = useState(
@@ -137,6 +158,16 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
   const [roomName, setRoomName] = useState("");
   const [shareHint, setShareHint] = useState<string | null>(null);
   const [friendInviteOpen, setFriendInviteOpen] = useState(false);
+  const [maxPlayers, setMaxPlayers] = useState(5);
+  const [invitePicks, setInvitePicks] = useState<string[]>([]);
+  const [friendPickerOpen, setFriendPickerOpen] = useState(false);
+  const [creatingRoom, setCreatingRoom] = useState(false);
+  const [quickMatchBusy, setQuickMatchBusy] = useState(false);
+  const [publicQuery, setPublicQuery] = useState("");
+  const [publicFilter, setPublicFilter] = useState<"all" | "open" | "almost">("all");
+  const [publicSortBusy, setPublicSortBusy] = useState(false);
+  const [codeFocused, setCodeFocused] = useState(false);
+  const [joiningCode, setJoiningCode] = useState(false);
   const [joiningLink, setJoiningLink] = useState(false);
   /** Room code from ?room=… — auto-join with the saved display name */
   const [pendingLinkCode, setPendingLinkCode] = useState<string | null>(() =>
@@ -169,7 +200,7 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
   useEffect(() => {
     if (!online.inRoom) return;
     if (screen === "offline-play" || screen === "offline-setup") return;
-    if (screen === "profile" || screen === "catalog" || screen === "community") return;
+    if (screen === "profile" || screen === "catalog" || screen === "community" || screen === "notifications") return;
     if (online.publicState?.phase === "waiting") {
       setScreen("online-lobby");
     } else if (
@@ -219,14 +250,48 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
     setSelectedId(null);
   }, [online]);
 
-  const joinFriendInvite = async (invite: GameInviteRow) => {
+  const joinRoomByCode = async (roomCode: string) => {
     if (online.inRoom) return false;
     if (!await requireLinkedAccount()) return false;
-    const result = await online.joinRoom(invite.room_code, name);
+    const result = await online.joinRoom(roomCode, name);
     if (!result.ok) { setShareHint(result.error ?? "Tidak dapat masuk ke meja undangan."); return false; }
-    setRoomInUrl(result.code ?? invite.room_code);
+    setRoomInUrl(result.code ?? roomCode);
     setScreen("online-lobby");
     return true;
+  };
+  const joinFriendInvite = (invite: GameInviteRow) => joinRoomByCode(invite.room_code);
+
+  /** The room row may need a moment to be persisted before invites are accepted. */
+  const inviteWithRetry = async (friendId: string, roomCode: string) => {
+    let result = await online.inviteFriendToRoom(friendId, roomCode);
+    for (let attempt = 0; !result.ok && attempt < 4; attempt++) {
+      await wait(800);
+      result = await online.inviteFriendToRoom(friendId, roomCode);
+    }
+    return result;
+  };
+
+  /** "Ajak Main" from Komunitas: reuse the open waiting room, or open a private one. */
+  const inviteFriendToPlay = async (friendId: string): Promise<{ ok: boolean; error?: string }> => {
+    if (!await requireLinkedAccount()) return { ok: false, error: "Masuk dengan akun terlebih dahulu." };
+    let roomCode = online.inRoom && online.publicState?.phase === "waiting" ? online.publicState.roomCode : undefined;
+    if (online.inRoom && !roomCode) return { ok: false, error: "Selesaikan permainan yang sedang berjalan terlebih dahulu." };
+    if (!roomCode) {
+      const created = await online.createRoom(name, { visibility: "private", roomName: `Meja ${name}`.slice(0, 32) });
+      if (!created.ok || !created.code) return { ok: false, error: created.error ?? "Meja tidak dapat dibuat." };
+      roomCode = created.code;
+      setRoomInUrl(roomCode);
+    }
+    const result = await inviteWithRetry(friendId, roomCode);
+    if (!result.ok) return { ok: false, error: result.error ?? "Undangan gagal dikirim." };
+    setShareHint(result.delivered ? "Undangan terkirim. Tunggu temanmu bergabung." : "Undangan tersimpan. Teman akan melihatnya saat online.");
+    setScreen("online-lobby");
+    return { ok: true };
+  };
+
+  const openLobby = (mode: "create" | "join" | "public") => {
+    setLobbyMode(mode);
+    setScreen("online-lobby");
   };
   const incomingInviteLayer = online.friendGameInvite ? <IncomingFriendInvite
     invite={online.friendGameInvite}
@@ -248,7 +313,26 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
   const authPromptLayer = accountPromptVersion > 0 && !["home", "online-lobby", "join-link"].includes(screen)
     ? <AccountAccess openRequest={accountPromptVersion} hideTrigger />
     : null;
-  const withMobileNav = (content: ReactNode) => <><DesktopTopNav screen={screen} setScreen={setScreen} onOpenPublicTables={openPublicTables} unreadCount={unreadNotifications} onOpenNotifications={() => setNotificationsOpen(true)} /><Suspense fallback={<div className="community-loading" role="status">Memuat…</div>}>{content}</Suspense><MobileBottomNav screen={screen} setScreen={setScreen} onOpenPublicTables={openPublicTables} unreadCount={unreadNotifications} onOpenNotifications={() => setNotificationsOpen(true)} /><Suspense fallback={null}>{incomingInviteLayer}</Suspense>{notificationsOpen && <Suspense fallback={null}><NotificationCenter onClose={() => setNotificationsOpen(false)} onUnreadCountChange={setUnreadNotifications} /></Suspense>}{profileSetupLayer}{authPromptLayer}</>;
+  const navActive: NavTab | null = screen === "catalog" ? "catalog"
+    : screen === "community" ? "community"
+    : screen === "profile" || screen === "shared-profile" ? "profile"
+    : screen === "online-lobby" && (online.inRoom || lobbyMode === "public") ? "public"
+    : screen === "home" || screen === "quick-match" || screen === "offline-setup" || screen === "online-lobby" ? "home"
+    : null;
+  const navigate = (tab: NavTab) => {
+    if (tab === "public") openPublicTables();
+    else setScreen(tab);
+  };
+  const openNotifications = () => setScreen("notifications");
+  const withMobileNav = (content: ReactNode) => <div className="rd-scope">
+    <RdBackdrop />
+    <AdSpace placement="rail" side="left" />
+    <RdTopNav active={navActive} onNavigate={navigate} unreadCount={unreadNotifications} onOpenNotifications={openNotifications} notificationsActive={screen === "notifications"} />
+    <Suspense fallback={<div className="rd-loading" role="status">Memuat…</div>}>{content}</Suspense>
+    <RdBottomNav active={navActive} onNavigate={navigate} />
+    <Suspense fallback={null}>{incomingInviteLayer}</Suspense>
+    {profileSetupLayer}{authPromptLayer}
+  </div>;
 
   const onShareRoom = useCallback(async (code: string, title?: string) => {
     const result = await shareRoomLink(code, title);
@@ -433,269 +517,402 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
   ) {
     const ps = online.publicState;
     const code = ps.roomCode ?? "";
-    const shareUrl = code ? buildRoomShareUrl(code) : "";
-    return withMobileNav((
-      <div className="app-shell waiting-screen ad-page-layout">
-        <AdSpace placement="rail" side="left" />
-        <main className="ad-page-main">
-        <AdSpace placement="top" />
-        <div className="hero online-lobby-hero">
-          <span className="home-eyebrow">MEJA MULTIPLAYER</span>
-          <h1>{ps.quickMatchStartedAt ? "Mencari meja" : "Ruang tunggu"}</h1>
-          <p className={online.connected ? "" : "error-toast"}>
-            {online.connected ? "Terhubung ke server" : "Menghubungkan…"}
-          </p>
-        </div>
-        <div className="panel stack online-room-panel">
-          <div style={{ textAlign: "center" }}>
-            <div className="room-title-row">
-              <strong>{ps.roomName || "Room"}</strong>
-              <span
-                className={`vis-badge ${ps.visibility === "public" ? "vis-public" : "vis-private"}`}
-              >
-                {ps.visibility === "public" ? "Publik" : "Privat"}
-              </span>
-            </div>
-            <div className="hint">Kode meja</div>
-            <div className="room-code">{code}</div>
-            {!ps.quickMatchStartedAt && <button type="button" className="secondary waiting-invite-button" onClick={() => setFriendInviteOpen(true)}>♙ Undang teman</button>}
+    const ownerName = ps.players.find((p) => p.id === ps.ownerId)?.name ?? "";
+    const leaveWaiting = () => {
+      leaveOnline();
+      if (ps.quickMatchStartedAt) setScreen("quick-match");
+      else { setLobbyMode("public"); setScreen("online-lobby"); }
+    };
+    const countdownBanner = online.startCountdown != null && (
+      <div className="rd-countdown" role="status">
+        <span>Permainan dimulai dalam</span>
+        <strong>{online.startCountdown}</strong>
+        <small>Siapkan diri di meja!</small>
+      </div>
+    );
+    if (ps.quickMatchStartedAt) {
+      const emptySeats = Math.max(0, 5 - ps.players.length);
+      return withMobileNav((
+        <main className="rd-page rd-kilat">
+          <RdHeader title="Ceki Kilat" onBack={leaveWaiting} backLabel="Batalkan pencarian" />
+          <section className="rd-kilat-hero">
+            <TempleScene />
+            <span className="rd-kilat-emblem is-searching"><LightningIcon size={46} weight="fill" aria-hidden="true" /></span>
+          </section>
+          <h2 className="rd-kilat-title">Mencari lawan…</h2>
+          <p className="rd-kilat-copy">Menyiapkan meja lima pemain untukmu.</p>
+          <span className={`rd-status-pill ${online.connected ? "is-on" : ""}`} role="status"><i />{ps.players.length} dari 5 kursi terisi</span>
+          <div className="rd-kilat-seats">
+            {ps.players.map((p) => <PlayerAvatar key={p.id} name={p.name} avatar_style="lorelei-neutral" avatar_seed={p.id} className="rd-seat-avatar" />)}
+            {Array.from({ length: emptySeats }, (_, i) => <span key={i} className="rd-seat-empty" aria-hidden="true"><UserIcon size={22} /></span>)}
           </div>
-
-          {code && !ps.quickMatchStartedAt && (
-            <div className="share-box stack">
-              <label className="hint">Link undangan</label>
-              <input
-                className="share-input"
-                readOnly
-                value={shareUrl}
-                onFocus={(e) => e.target.select()}
-              />
-              <div className="row share-actions">
-                <button
-                  type="button"
-                  onClick={() => void onShareRoom(code, ps.roomName)}
-                >
-                  Bagikan undangan
-                </button>
-                <button type="button" className="secondary" onClick={() => void onCopyRoom(code)}>Salin link</button>
-              </div>
-              {shareHint && <p className="hint" style={{ textAlign: "center" }}>{shareHint}</p>}
-              <p className="hint" style={{ textAlign: "center", margin: 0 }}>
-                Teman buka link → langsung masuk room ini.
-              </p>
-            </div>
-          )}
-
-          {ps.quickMatchStartedAt && <div className="quick-match-status" role="status"><strong>Menyiapkan meja lima pemain</strong><span>{ps.players.length} dari 5 kursi terisi</span><QuickMatchCountdown startedAt={ps.quickMatchStartedAt} /></div>}
-
-          {online.startCountdown != null && (
-            <div className="online-countdown-banner" role="status">
-              <span>PERMAINAN DIMULAI DALAM</span>
-              <strong>{online.startCountdown}</strong>
-              <small>Siapkan diri di meja!</small>
-            </div>
-          )}
-
-          <h2>Pemain ({ps.players.length}/{ps.maxPlayers})</h2>
-          <ul className="player-list">
+          <div className="rd-kilat-eta"><span>Perkiraan waktu tunggu</span><QuickMatchCountdown startedAt={ps.quickMatchStartedAt} /></div>
+          {countdownBanner}
+          {online.error && <p className="rd-error" role="alert">{online.error}</p>}
+          <button type="button" className="rd-btn rd-btn-outline rd-btn-block rd-push-bottom" onClick={leaveWaiting}><XIcon size={18} aria-hidden="true" />Batalkan pencarian</button>
+        </main>
+      ));
+    }
+    return withMobileNav((
+      <main className="rd-page rd-waiting">
+        <RdHeader
+          title="Ruang Tunggu"
+          subtitle={online.connected ? "Ajak teman, lalu mulai permainan." : "Menghubungkan ke server…"}
+          onBack={leaveWaiting}
+          backLabel="Keluar dari meja"
+        />
+        <section className="rd-card rd-room-summary">
+          <div className="rd-room-summary-top">
+            <span className="rd-icon-circle"><UsersThreeIcon size={20} aria-hidden="true" /></span>
+            <div className="rd-room-info"><strong>{ps.roomName || "Meja Ceki"}</strong><small>Host: {ownerName}</small></div>
+            <span className={`rd-vis-badge ${ps.visibility === "public" ? "is-public" : "is-private"}`}>
+              {ps.visibility === "public" ? <GlobeIcon size={14} aria-hidden="true" /> : <LockSimpleIcon size={14} aria-hidden="true" />}
+              {ps.visibility === "public" ? "Publik" : "Privat"}
+            </span>
+          </div>
+          <span className="rd-label">Kode meja</span>
+          <div className="rd-code-boxes is-static" aria-label={`Kode meja ${code}`}>
+            {code.split("").map((ch, i) => <span key={i}>{ch}</span>)}
+          </div>
+          <div className="rd-share-row">
+            <button type="button" className="rd-btn rd-btn-primary" onClick={() => void onShareRoom(code, ps.roomName)}><ShareNetworkIcon size={18} aria-hidden="true" />Bagikan</button>
+            <button type="button" className="rd-btn rd-btn-outline" onClick={() => void onCopyRoom(code)}><CopyIcon size={18} aria-hidden="true" />Salin link</button>
+          </div>
+          <button type="button" className="rd-input rd-input-button" onClick={() => setFriendInviteOpen(true)}>
+            <UserPlusIcon size={19} aria-hidden="true" /><span>Undang teman ke meja ini</span><CaretRightIcon size={18} aria-hidden="true" />
+          </button>
+          {shareHint && <p className="rd-hint rd-center" role="status">{shareHint}</p>}
+        </section>
+        {countdownBanner}
+        <section className="rd-section">
+          <h2 className="rd-section-label">Pemain ({ps.players.length}/{ps.maxPlayers})</h2>
+          <ul className="rd-list">
             {ps.players.map((p) => (
-              <li key={p.id} className={p.kind === "bot" ? "is-bot" : undefined}>
-                <span className="player-name-with-avatar">
-                  <PlayerAvatar name={p.name} avatar_style="lorelei-neutral" avatar_seed={p.id} className="lobby-player-avatar" />
-                  {p.name}
-                  {p.kind === "bot" ? " 🤖" : ""}
-                  {p.id === online.playerId ? " (Anda)" : ""}
-                </span>
-                {p.kind === "bot" && isOwner ? (
-                  <button
-                    type="button"
-                    className="secondary btn-compact player-remove-bot"
-                    onClick={() => online.removeBot(p.id)}
-                    aria-label={`Keluarkan ${p.name}`}
-                  >
-                    Keluarkan
-                  </button>
-                ) : (
-                  <span className="hint">
-                    {p.id === ps.ownerId ? "Owner" : p.kind === "bot" ? "Bot" : "Player"}
-                  </span>
+              <li key={p.id} className="rd-list-item">
+                <PlayerAvatar name={p.name} avatar_style="lorelei-neutral" avatar_seed={p.id} className="rd-list-avatar" />
+                <div className="rd-list-text">
+                  <strong>{p.name}{p.id === online.playerId ? " (Anda)" : ""}</strong>
+                  <small>{p.id === ps.ownerId ? "Host" : p.kind === "bot" ? "Bot" : "Pemain"}</small>
+                </div>
+                {p.kind === "bot" && isOwner && (
+                  <button type="button" className="rd-btn rd-btn-outline rd-btn-sm" onClick={() => online.removeBot(p.id)} aria-label={`Keluarkan ${p.name}`}>Keluarkan</button>
                 )}
               </li>
             ))}
+            {Array.from({ length: Math.max(0, ps.maxPlayers - ps.players.length) }, (_, i) => (
+              <li key={`empty-${i}`} className="rd-list-item is-empty">
+                <span className="rd-seat-empty" aria-hidden="true"><UserIcon size={18} /></span>
+                <div className="rd-list-text"><strong>Kursi kosong</strong><small>Menunggu pemain</small></div>
+              </li>
+            ))}
           </ul>
-          {!ps.quickMatchStartedAt && isOwner && ps.players.length < ps.maxPlayers && (
-            <button type="button" className="secondary" onClick={online.addBot}>
-              + Tambah bot ({ps.maxPlayers - ps.players.length} kursi kosong)
-            </button>
-          )}
-          {online.error && <p className="error-toast">{online.error}</p>}
-          <div className="row">
-            {!ps.quickMatchStartedAt && isOwner && (
-              <button
-                type="button"
-                disabled={ps.players.length < 2 || online.startCountdown != null}
-                onClick={() => {
-                  online.startRoom();
-                }}
-              >
-                {online.startCountdown != null ? `Mulai dalam ${online.startCountdown}…` : `Mulai permainan (${ps.players.length})`}
-              </button>
-            )}
-            {!ps.quickMatchStartedAt && !isOwner && (
-              <p className="hint">Menunggu owner memulai…</p>
-            )}
-            <button
-              type="button"
-              className="secondary"
-              onClick={() => {
-                leaveOnline();
-                setScreen("online-lobby");
-              }}
-            >
-              Keluar
-            </button>
-          </div>
-          {!ps.quickMatchStartedAt && <p className="hint">
-            Owner bisa start mulai 2 pemain (bot ikut dihitung). Maksimal {ps.maxPlayers}.
-            {" "}Bot otomatis keluar saat ada pemain lain yang masuk.
-          </p>}
-        </div>
-        </main>
-        <AdSpace placement="rail" />
+        </section>
+        {isOwner && ps.players.length < ps.maxPlayers && (
+          <button type="button" className="rd-btn rd-btn-outline rd-btn-block" onClick={online.addBot}>
+            <RobotIcon size={18} aria-hidden="true" />Tambah bot ({ps.maxPlayers - ps.players.length} kursi kosong)
+          </button>
+        )}
+        {online.error && <p className="rd-error" role="alert">{online.error}</p>}
+        {isOwner ? (
+          <button
+            type="button"
+            className="rd-btn rd-btn-primary rd-btn-block rd-btn-lg"
+            disabled={ps.players.length < 2 || online.startCountdown != null}
+            onClick={() => online.startRoom()}
+          >
+            {online.startCountdown != null ? `Mulai dalam ${online.startCountdown}…` : `Mulai permainan (${ps.players.length})`}
+          </button>
+        ) : <p className="rd-hint rd-center">Menunggu host memulai permainan…</p>}
+        <p className="rd-hint rd-center">
+          Host bisa memulai mulai 2 pemain (bot ikut dihitung), maksimal {ps.maxPlayers}. Bot otomatis keluar saat ada pemain lain yang masuk.
+        </p>
         {friendInviteOpen && <FriendInviteModal roomCode={code} onClose={() => setFriendInviteOpen(false)} friendPresence={online.friendPresence} watchFriends={online.watchFriends} onInvite={(playerId) => online.inviteFriendToRoom(playerId, code)} />}
-      </div>
+      </main>
     ));
   }
 
   // ── Join via share link ───────────────────────────────────
   if (screen === "join-link" && pendingLinkCode && !online.inRoom) {
+    const failed = !joiningLink && Boolean(shareHint || online.error);
+    const closeLink = () => {
+      setRoomInUrl(null);
+      setPendingLinkCode(null);
+      setShareHint(null);
+      setScreen("home");
+    };
     return withMobileNav((
-      <div className="app-shell invite-joining-screen">
-        <div className="invite-joining-card">
-          <span className="home-eyebrow">UNDANGAN CEKI</span>
-          <div className="countdown-number invite-spinner"><ClubIcon size={34} weight="fill" aria-hidden="true" /></div>
-          <h1>{joiningLink || (!shareHint && !online.error) ? "Masuk ke meja…" : "Tidak bisa masuk"}</h1>
-          <p>Room <strong>{pendingLinkCode}</strong>{name ? ` · sebagai ${name}` : ""}</p>
-          {(shareHint || online.error) && <p className="error-toast">{shareHint || online.error}</p>}
-          {!joiningLink && <PageBackButton onClick={() => {
-            setRoomInUrl(null);
-            setPendingLinkCode(null);
-            setShareHint(null);
-            setScreen("home");
-          }} />}
-          {!joiningLink && <><AccountAccess openRequest={accountPromptVersion} /><button type="button" onClick={confirmJoinFromLink}>Coba gabung lagi</button></>}
-          {joiningLink && <span className="hint">Menghubungkan ke room undangan secara otomatis…</span>}
-        </div>
-      </div>
+      <main className="rd-page rd-kilat">
+        <RdHeader title="Undangan Meja" onBack={joiningLink ? undefined : closeLink} />
+        <section className="rd-kilat-hero">
+          <TempleScene />
+          <span className={`rd-kilat-emblem ${joiningLink ? "is-searching" : ""}`}><ClubIcon size={40} weight="fill" aria-hidden="true" /></span>
+        </section>
+        <h2 className="rd-kilat-title">{failed ? "Tidak bisa masuk" : "Masuk ke meja…"}</h2>
+        <p className="rd-kilat-copy">Meja <strong>{pendingLinkCode}</strong>{name ? ` · sebagai ${name}` : ""}</p>
+        {failed && <p className="rd-error" role="alert">{shareHint || online.error}</p>}
+        {joiningLink
+          ? <span className="rd-status-pill is-on" role="status"><i />Menghubungkan ke meja undangan…</span>
+          : <div className="rd-stack rd-push-bottom">
+            <AccountAccess openRequest={accountPromptVersion} />
+            <button type="button" className="rd-btn rd-btn-primary rd-btn-block rd-btn-lg" onClick={confirmJoinFromLink}><SignInIcon size={20} aria-hidden="true" />Coba gabung lagi</button>
+          </div>}
+      </main>
     ));
   }
 
   // ── Offline setup ─────────────────────────────────────────
   if (screen === "offline-setup") {
     return withMobileNav((
-      <div className="app-shell bot-screen">
-        <PageBackButton onClick={() => setScreen("home")} />
-        <div className="hero">
-          <h1>Lawan Bot</h1>
-          <p>Main offline di browser — tanpa internet.</p>
+      <main className="rd-page rd-form-page">
+        <RdHeader title="Latihan Lawan Bot" subtitle="Main offline di browser, tanpa internet." onBack={() => setScreen("home")} />
+        <div className="rd-form">
+          <label className="rd-label" htmlFor="rd-offline-name">Nama Anda</label>
+          <div className="rd-input"><UserIcon size={19} aria-hidden="true" /><input id="rd-offline-name" value={name} onChange={(e) => saveName(e.target.value)} maxLength={20} /></div>
+          <span className="rd-label" id="rd-bot-count-label">Jumlah Bot</span>
+          <div className="rd-seg-buttons" role="group" aria-labelledby="rd-bot-count-label">
+            {[1, 2, 3, 4].map((n) => <button key={n} type="button" className={botCount === n ? "is-active" : ""} aria-pressed={botCount === n} onClick={() => setBotCount(n)}>{n}</button>)}
+          </div>
+          <p className="rd-hint">Total {botCount + 1} pemain di meja.</p>
         </div>
-        <div className="panel stack" style={{ maxWidth: 420, margin: "0 auto" }}>
-          <div className="field">
-            <label>Nama Anda</label>
-            <input
-              value={name}
-              onChange={(e) => saveName(e.target.value)}
-              maxLength={20}
-            />
-          </div>
-          <div className="field">
-            <label>Jumlah bot (1–4)</label>
-            <select
-              value={botCount}
-              onChange={(e) => setBotCount(Number(e.target.value))}
-            >
-              {[1, 2, 3, 4].map((n) => (
-                <option key={n} value={n}>
-                  {n} bot (total {n + 1} pemain)
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="row">
-            <button
-              type="button"
-              onClick={() => {
-                offline.start({ name, botCount });
-                setScreen("offline-play");
-              }}
-            >
-              Mulai
-            </button>
-          </div>
-        </div>
-      </div>
+        <button
+          type="button"
+          className="rd-btn rd-btn-primary rd-btn-block rd-btn-lg rd-push-bottom"
+          onClick={() => {
+            offline.start({ name, botCount });
+            setScreen("offline-play");
+          }}
+        >
+          <RobotIcon size={20} aria-hidden="true" />Mulai Latihan
+        </button>
+      </main>
+    ));
+  }
+
+  // ── Ceki Kilat intro ──────────────────────────────────────
+  if (screen === "quick-match") {
+    return withMobileNav((
+      <QuickMatchIntro
+        name={name}
+        connected={online.connected}
+        busy={quickMatchBusy}
+        error={online.error}
+        onBack={() => setScreen("home")}
+        onStart={() => {
+          void requireLinkedAccount().then((allowed) => {
+            if (!allowed) return;
+            setQuickMatchBusy(true);
+            void online.quickMatch(name).then((result) => {
+              setQuickMatchBusy(false);
+              if (result.ok) setScreen("online-lobby");
+            });
+          });
+        }}
+        accountLayer={<AccountAccess openRequest={accountPromptVersion} hideTrigger />}
+      />
     ));
   }
 
   // ── Online lobby entry ────────────────────────────────────
   if (screen === "online-lobby" && !online.inRoom) {
-    return withMobileNav((
-      <div className="app-shell online-entry-screen ad-page-layout">
-        <AdSpace placement="rail" side="left" />
-        <main className="ad-page-main">
-        <PageBackButton onClick={() => {
-          setRoomInUrl(null);
-          setScreen("home");
-        }} />
-        <AdSpace placement="top" />
-        <div className="hero online-entry-hero">
-          <span className="home-eyebrow">MEJA MULTIPLAYER</span>
-          <h1>Main Online</h1>
-          <p>Buka meja sendiri atau masuk ke meja teman.</p>
-          <span className={`server-status ${online.connected ? "is-online" : ""}`}><i />{online.connected ? "Server terhubung" : "Menghubungkan ke server…"}</span>
-          <AccountAccess openRequest={accountPromptVersion} />
-          {shareHint && (
-            <p className="error-toast">{shareHint}</p>
-          )}
-        </div>
+    const accountLayer = <AccountAccess openRequest={accountPromptVersion} hideTrigger />;
+    const errorLine = online.error ? <p className="rd-error" role="alert">{online.error}</p> : null;
 
-        <nav className="lobby-choices" aria-label="Pilihan meja">
-          {([["create", "Buat meja"], ["join", "Pakai kode"], ["public", "Meja publik"]] as const).map(([mode, label]) => (
-            <button type="button" key={mode} aria-pressed={lobbyMode === mode} onClick={() => {
-              if (mode === "public") setLobbyMode(mode);
-              else void requireLinkedAccount().then((allowed) => { if (allowed) setLobbyMode(mode); });
-            }}>{label}</button>
-          ))}
-        </nav>
-        <div hidden={lobbyMode !== "public"} className="panel stack online-public-rooms">
-          <div className="room-title-row">
-            <h2 style={{ margin: 0 }}>Meja publik</h2>
+    if (lobbyMode === "create") {
+      const submit = () => {
+        void requireLinkedAccount().then(async (allowed) => {
+          if (!allowed) return;
+          setCreatingRoom(true);
+          const res = await online.createRoom(name, { visibility, roomName: roomName.trim() || undefined, maxPlayers });
+          if (res.ok && res.code) {
+            const createdCode = res.code;
+            setRoomInUrl(createdCode);
+            setPendingLinkCode(null);
+            if (invitePicks.length) {
+              const picks = invitePicks;
+              setInvitePicks([]);
+              const results = await Promise.all(picks.map((id) => inviteWithRetry(id, createdCode)));
+              const sent = results.filter((result) => result.ok).length;
+              setShareHint(sent === picks.length ? `Undangan terkirim ke ${sent} teman.` : `Undangan terkirim ke ${sent} dari ${picks.length} teman.`);
+              window.setTimeout(() => setShareHint(null), 4000);
+            }
+          }
+          setCreatingRoom(false);
+        });
+      };
+      return withMobileNav((
+        <main className="rd-page rd-form-page">
+          <RdHeader title="Buat Meja" subtitle="Atur meja sesuai keinginanmu." onBack={() => setScreen("home")} />
+          {accountLayer}
+          <div className="rd-form">
+            <label className="rd-label" htmlFor="rd-room-name">Nama Meja</label>
+            <div className="rd-input">
+              <TextboxIcon size={19} aria-hidden="true" />
+              <input id="rd-room-name" value={roomName} onChange={(e) => setRoomName(e.target.value)} placeholder="Contoh: Meja Teman" maxLength={32} />
+            </div>
+            <span className="rd-label" id="rd-room-type">Tipe Meja</span>
+            <div className="rd-type-grid" role="group" aria-labelledby="rd-room-type">
+              <button type="button" className={visibility === "public" ? "is-active" : ""} aria-pressed={visibility === "public"} onClick={() => setVisibility("public")}>
+                <GlobeIcon size={26} aria-hidden="true" /><strong>Publik</strong><small>Bisa ditemukan oleh semua pemain</small>
+              </button>
+              <button type="button" className={visibility === "private" ? "is-active" : ""} aria-pressed={visibility === "private"} onClick={() => setVisibility("private")}>
+                <LockSimpleIcon size={26} aria-hidden="true" /><strong>Privat</strong><small>Hanya bisa dengan kode</small>
+              </button>
+            </div>
+            <span className="rd-label" id="rd-room-size">Jumlah Pemain</span>
+            <div className="rd-seg-buttons" role="group" aria-labelledby="rd-room-size">
+              {[2, 3, 4, 5].map((n) => <button key={n} type="button" className={maxPlayers === n ? "is-active" : ""} aria-pressed={maxPlayers === n} onClick={() => setMaxPlayers(n)}>{n}</button>)}
+            </div>
+            <span className="rd-label">Undang Teman <em>(Opsional)</em></span>
             <button
               type="button"
-              className="secondary"
-              style={{ padding: "0.35rem 0.7rem", fontSize: "0.8rem" }}
-              disabled={!online.connected}
-              onClick={() => online.refreshLobby()}
+              className="rd-input rd-input-button"
+              onClick={() => void requireLinkedAccount().then((allowed) => { if (allowed) setFriendPickerOpen(true); })}
             >
-              Refresh
+              <UserPlusIcon size={19} aria-hidden="true" />
+              <span>{invitePicks.length ? `${invitePicks.length} teman dipilih` : "Pilih teman untuk diundang"}</span>
+              <CaretRightIcon size={18} aria-hidden="true" />
             </button>
           </div>
-          {online.publicRooms.length === 0 ? (
-            <p className="hint">Belum ada meja terbuka. Pilih Buat meja untuk mengundang teman.</p>
-          ) : (
-            <ul className="public-room-list">
-              {online.publicRooms.map((r) => (
-                <li key={r.code}>
-                  <div className="public-room-info">
-                    <strong>{r.roomName}</strong>
-                    <span className="hint">
-                      Tuan rumah · {r.ownerName} · {r.playerCount}/{r.maxPlayers} pemain
-                      {r.botCount ? ` + ${r.botCount} bot` : ""} ·{" "}
-                      <code>{r.code}</code>
-                    </span>
-                  </div>
+          {errorLine}
+          <button type="button" className="rd-btn rd-btn-primary rd-btn-block rd-btn-lg" disabled={!online.connected || creatingRoom} onClick={submit}>
+            <UserPlusIcon size={20} aria-hidden="true" />{creatingRoom ? "Membuat meja…" : "Buat Meja"}
+          </button>
+          {!online.connected && <p className="rd-hint rd-center">Menghubungkan ke server…</p>}
+          <p className="rd-switch-link">Sudah punya kode? <button type="button" onClick={() => setLobbyMode("join")}>Pakai Kode</button></p>
+          {friendPickerOpen && (
+            <FriendPickerModal
+              selected={invitePicks}
+              onClose={() => setFriendPickerOpen(false)}
+              onConfirm={(ids) => { setInvitePicks(ids); setFriendPickerOpen(false); }}
+              friendPresence={online.friendPresence}
+              watchFriends={online.watchFriends}
+            />
+          )}
+        </main>
+      ));
+    }
+
+    if (lobbyMode === "join") {
+      const submitCode = () => {
+        void requireLinkedAccount().then(async (allowed) => {
+          if (!allowed) return;
+          setJoiningCode(true);
+          const res = await online.joinRoom(joinCode, name);
+          setJoiningCode(false);
+          if (res.ok) {
+            setRoomInUrl(res.code ?? joinCode);
+            setPendingLinkCode(null);
+          }
+        });
+      };
+      const pasteCode = async () => {
+        try {
+          const pasted = extractRoomCode(await navigator.clipboard.readText());
+          if (pasted) { setJoinCode(pasted); setShareHint(null); }
+          else setShareHint("Clipboard tidak berisi kode meja.");
+        } catch {
+          setShareHint("Izinkan akses clipboard, atau ketik kodenya.");
+        }
+      };
+      const currentBox = Math.min(joinCode.length, ROOM_CODE_LENGTH - 1);
+      return withMobileNav((
+        <main className="rd-page rd-form-page">
+          <RdHeader title="Pakai Kode" subtitle={`Gabung ke meja yang sudah dibuat dengan kode ${ROOM_CODE_LENGTH} karakter.`} onBack={() => setLobbyMode("create")} />
+          {accountLayer}
+          <label className="rd-code-entry">
+            <span className="rd-visually-hidden">Kode meja</span>
+            <input
+              value={joinCode}
+              inputMode="text"
+              autoCapitalize="characters"
+              autoComplete="off"
+              autoCorrect="off"
+              spellCheck={false}
+              maxLength={ROOM_CODE_LENGTH}
+              onFocus={() => setCodeFocused(true)}
+              onBlur={() => setCodeFocused(false)}
+              onChange={(e) => setJoinCode(extractRoomCode(e.target.value))}
+              onKeyDown={(e) => { if (e.key === "Enter" && joinCode.length === ROOM_CODE_LENGTH) submitCode(); }}
+            />
+            <span className="rd-code-boxes" aria-hidden="true">
+              {Array.from({ length: ROOM_CODE_LENGTH }, (_, i) => (
+                <span key={i} className={codeFocused && i === currentBox ? "is-current" : joinCode[i] ? "is-filled" : ""}>{joinCode[i] ?? ""}</span>
+              ))}
+            </span>
+          </label>
+          <button type="button" className="rd-btn rd-btn-outline rd-btn-pill rd-center-self" onClick={() => void pasteCode()}>
+            <ClipboardTextIcon size={18} aria-hidden="true" />Tempel dari Clipboard
+          </button>
+          <p className="rd-hint rd-center">Ketuk kotak di atas untuk mengetik. Kode berisi huruf dan angka dari undangan temanmu.</p>
+          {shareHint && <p className="rd-hint rd-center" role="status">{shareHint}</p>}
+          {errorLine}
+          <button
+            type="button"
+            className="rd-btn rd-btn-primary rd-btn-block rd-btn-lg rd-push-bottom"
+            disabled={!online.connected || joinCode.length < ROOM_CODE_LENGTH || joiningCode}
+            onClick={submitCode}
+          >
+            <SignInIcon size={20} aria-hidden="true" />{joiningCode ? "Menghubungkan…" : "Gabung ke Meja"}
+          </button>
+        </main>
+      ));
+    }
+
+    const query = publicQuery.trim().toLowerCase();
+    const rooms = online.publicRooms
+      .filter((r) => !query || r.roomName.toLowerCase().includes(query) || r.ownerName.toLowerCase().includes(query) || r.code.toLowerCase().includes(query))
+      .filter((r) => {
+        const free = r.maxPlayers - r.playerCount;
+        return publicFilter === "all" ? true : publicFilter === "open" ? free >= 2 : free === 1;
+      })
+      .sort((a, b) => publicSortBusy ? b.playerCount / b.maxPlayers - a.playerCount / a.maxPlayers : 0);
+    return withMobileNav((
+      <main className="rd-page rd-public">
+        <RdHeader
+          icon={<UsersThreeIcon size={26} />}
+          title="Meja Publik"
+          subtitle="Pilih meja yang tersedia dan langsung main."
+          action={<button type="button" className="rd-text-action" disabled={!online.connected} onClick={() => online.refreshLobby()}><ArrowClockwiseIcon size={18} aria-hidden="true" />Muat Ulang</button>}
+        />
+        {accountLayer}
+        <div className="rd-search-row">
+          <label className="rd-input">
+            <MagnifyingGlassIcon size={19} aria-hidden="true" />
+            <span className="rd-visually-hidden">Cari meja</span>
+            <input type="search" value={publicQuery} onChange={(e) => setPublicQuery(e.target.value)} placeholder="Cari meja atau host…" />
+          </label>
+          <button
+            type="button"
+            className={`rd-icon-square ${publicSortBusy ? "is-active" : ""}`}
+            aria-pressed={publicSortBusy}
+            onClick={() => setPublicSortBusy((value) => !value)}
+            aria-label="Urutkan dari meja paling ramai"
+            title="Urutkan dari meja paling ramai"
+            data-tooltip="Urutkan dari meja paling ramai"
+          >
+            <SlidersHorizontalIcon size={20} aria-hidden="true" />
+          </button>
+        </div>
+        <div className="rd-chips" role="group" aria-label="Saring meja">
+          {([["all", "Semua"], ["open", "Tersedia"], ["almost", "Hampir Penuh"]] as const).map(([id, label]) => (
+            <button key={id} type="button" className={publicFilter === id ? "is-active" : ""} aria-pressed={publicFilter === id} onClick={() => setPublicFilter(id)}>{label}</button>
+          ))}
+        </div>
+        {shareHint && <p className="rd-error" role="status">{shareHint}</p>}
+        {rooms.length > 0 ? (
+          <ul className="rd-room-list">
+            {rooms.map((r) => (
+              <li key={r.code} className="rd-room-item">
+                <span className="rd-icon-circle"><UsersThreeIcon size={20} aria-hidden="true" /></span>
+                <div className="rd-room-info">
+                  <strong>{r.roomName}</strong>
+                  <small>Host: {r.ownerName}{r.botCount ? ` · ${r.botCount} bot` : ""}</small>
+                </div>
+                <div className="rd-room-side">
+                  <span className="rd-room-count"><UsersIcon size={15} aria-hidden="true" />{r.playerCount} / {r.maxPlayers}</span>
                   <button
                     type="button"
+                    className="rd-btn rd-btn-primary rd-btn-sm"
                     disabled={!online.connected || r.playerCount >= r.maxPlayers}
                     onClick={() => {
                       void requireLinkedAccount().then((allowed) => {
@@ -708,197 +925,145 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
                   >
                     Gabung
                   </button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-
-        <div className="home-grid online-setup-grid">
-          <div hidden={lobbyMode !== "create"} className="panel stack online-setup-card">
-            <h2>Siapkan meja</h2>
-            <div className="field">
-              <label>Nama Anda</label>
-              <input
-                value={name}
-                onChange={(e) => saveName(e.target.value)}
-                maxLength={20}
-              />
-            </div>
-            <div className="field">
-              <label>Nama meja (opsional)</label>
-              <input
-                value={roomName}
-                onChange={(e) => setRoomName(e.target.value)}
-                placeholder={`Meja ${name}`}
-                maxLength={32}
-              />
-            </div>
-            <div className="field">
-              <label>Visibilitas</label>
-              <div className="vis-toggle" role="group" aria-label="Visibilitas room">
-                <button
-                  type="button"
-                  className={visibility === "public" ? "" : "secondary"}
-                  onClick={() => setVisibility("public")}
-                >
-                  Publik
-                </button>
-                <button
-                  type="button"
-                  className={visibility === "private" ? "" : "secondary"}
-                  onClick={() => setVisibility("private")}
-                >
-                  Privat
-                </button>
-              </div>
-              <p className="hint" style={{ marginTop: 6 }}>
-                {visibility === "public"
-                  ? "Semua orang bisa lihat & join dari daftar."
-                  : "Hanya yang punya link/kode yang bisa join."}
-              </p>
-            </div>
-            <button
-              type="button"
-              disabled={!online.connected}
-              onClick={() => {
-                void requireLinkedAccount().then((allowed) => {
-                  if (!allowed) return;
-                  void online.createRoom(name, {
-                    visibility,
-                    roomName: roomName.trim() || undefined,
-                  }).then((res) => {
-                    if (res.ok && res.code) {
-                      setRoomInUrl(res.code);
-                      setPendingLinkCode(null);
-                    }
-                  });
-                });
-              }}
-            >
-              Buka meja {visibility === "public" ? "publik" : "privat"}
-            </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <div className="rd-empty-card">
+            <UsersThreeIcon size={30} aria-hidden="true" />
+            <strong>{online.publicRooms.length ? "Tidak ada meja yang cocok." : "Belum ada meja lain."}</strong>
+            <span>Coba ubah filter atau muat ulang.</span>
           </div>
-          <div hidden={lobbyMode !== "join"} className="panel stack online-setup-card">
-            <h2>Masuk dengan kode</h2>
-            <p className="hint">Masukkan empat karakter dari undangan teman.</p>
-            <div className="field">
-              <label>Nama Anda</label>
-              <input
-                value={name}
-                onChange={(e) => saveName(e.target.value)}
-                maxLength={20}
-              />
-            </div>
-            <div className="field">
-              <label>Kode meja</label>
-              <input
-                value={joinCode}
-                onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
-                placeholder="ABCD"
-                maxLength={4}
-              />
-            </div>
-            <button
-              type="button"
-              disabled={!online.connected || joinCode.length < 4}
-              onClick={() => {
-                void requireLinkedAccount().then((allowed) => {
-                  if (!allowed) return;
-                  void online.joinRoom(joinCode, name).then((res) => {
-                    if (res.ok) {
-                      setRoomInUrl(res.code ?? joinCode);
-                      setPendingLinkCode(null);
-                    }
-                  });
-                });
-              }}
-            >
-              Gabung
-            </button>
-          </div>
-        </div>
-        {online.error && (
-          <p className="error-toast" style={{ textAlign: "center" }}>
-            {online.error}
-          </p>
         )}
-        </main>
-        <AdSpace placement="rail" side="right" />
-      </div>
+        <div className="rd-inline-actions">
+          <button type="button" className="rd-btn rd-btn-outline" onClick={() => setLobbyMode("create")}><UserPlusIcon size={18} aria-hidden="true" />Buat Meja</button>
+          <button type="button" className="rd-btn rd-btn-outline" onClick={() => setLobbyMode("join")}><SignInIcon size={18} aria-hidden="true" />Pakai Kode</button>
+        </div>
+        <span className={`rd-server-status ${online.connected ? "is-on" : ""}`}><i />{online.connected ? "Server terhubung" : "Menghubungkan ke server…"}</span>
+        {errorLine}
+      </main>
     ));
   }
 
   if (screen === "profile") return withMobileNav(<ProfilePage onClose={() => setScreen("home")} onNameChange={saveName} />);
   if (screen === "shared-profile" && sharedProfileCode) return withMobileNav(<SharedProfilePage playerCode={sharedProfileCode} onClose={() => setScreen("home")} />);
   if (screen === "catalog") return withMobileNav(<CardCatalog onClose={() => setScreen("home")} />);
+  if (screen === "notifications") return withMobileNav(<NotificationCenter onClose={() => setScreen("home")} onUnreadCountChange={setUnreadNotifications} onJoinRoom={joinRoomByCode} />);
   if (screen === "community") return withMobileNav(<CommunityPage
     onClose={() => setScreen("home")}
     friendPresence={online.friendPresence}
     watchFriends={online.watchFriends}
     onJoinInvite={joinFriendInvite}
+    onInviteFriend={inviteFriendToPlay}
   />);
 
   // ── Home ──────────────────────────────────────────────────
   return withMobileNav((
-    <div className="app-shell home-screen ad-page-layout">
-      <AdSpace placement="rail" side="left" />
-      <main className="ad-page-main">
-      <AdSpace placement="top" />
-      <div className="hero home-hero">
-        <div className="home-hero-copy">
-          <span className="home-eyebrow">PERMAINAN KARTU BALI</span>
-          <h1>Ceki</h1>
-          <p>120 kartu · 2–5 pemain</p>
-        </div>
-        <div className="home-card-fan" aria-hidden="true">
+    <main className="rd-page rd-home">
+      <header className="rd-brandbar">
+        <div className="rd-brand"><CekiFlower size={34} /><span><strong>Ceki</strong><small>Ceki Bali Online</small></span></div>
+        <button
+          type="button"
+          className="rd-icon-btn rd-bell"
+          onClick={openNotifications}
+          aria-label={`Notifikasi${unreadNotifications ? `, ${unreadNotifications} belum dibaca` : ""}`}
+          title="Notifikasi"
+          data-tooltip="Notifikasi"
+        >
+          <BellIcon size={25} aria-hidden="true" />
+          {unreadNotifications > 0 && <i>{unreadNotifications > 9 ? "9+" : unreadNotifications}</i>}
+        </button>
+      </header>
+      <section className="rd-home-hero">
+        <TempleScene />
+        <div className="rd-home-fan" aria-hidden="true">
           <CardView card={{ instanceId: "home-card-1", cardId: "white_flower" }} />
           <CardView card={{ instanceId: "home-card-2", cardId: "old_thousand" }} />
           <CardView card={{ instanceId: "home-card-3", cardId: "red_flower" }} />
         </div>
+      </section>
+      <div className="rd-home-welcome">
+        <h2>Selamat Datang<br />di Ceki Bali</h2>
+        <p>Main Ceki secara online, mudah, cepat, dan bersama komunitas.</p>
       </div>
-      <div className="tutorial-entry-row">
-        <button type="button" className="secondary" onClick={() => setScreen("catalog")}>Daftar kartu</button>
-        <button type="button" className="secondary tutorial-entry" onClick={onOpenTutorial}>
-          <SparkleIcon size={18} weight="duotone" aria-hidden="true" /> Cara main
+      <div className="rd-home-actions">
+        <button type="button" className="rd-action-card is-primary" onClick={() => setScreen("quick-match")}>
+          <span className="rd-action-icon"><LightningIcon size={26} weight="fill" aria-hidden="true" /></span>
+          <span className="rd-action-text"><strong>Ceki Kilat</strong><small>Cari lawan otomatis sekarang</small></span>
+          <CaretRightIcon size={22} aria-hidden="true" />
         </button>
+        <button type="button" className="rd-action-card" onClick={() => openLobby("create")}>
+          <span className="rd-action-icon"><UsersThreeIcon size={26} aria-hidden="true" /></span>
+          <span className="rd-action-text"><strong>Buat / Gabung Meja</strong><small>Buat meja baru atau pakai kode</small></span>
+          <CaretRightIcon size={22} aria-hidden="true" />
+        </button>
+        <button type="button" className="rd-action-card is-quiet" onClick={() => setScreen("offline-setup")}>
+          <span className="rd-action-icon"><RobotIcon size={24} aria-hidden="true" /></span>
+          <span className="rd-action-text"><strong>Latihan Lawan Bot</strong><small>Main offline melawan 1–4 lawan komputer</small></span>
+          <CaretRightIcon size={22} aria-hidden="true" />
+        </button>
+      </div>
+      <nav className="rd-home-links" aria-label="Panduan dan akun">
+        <button type="button" onClick={onOpenTutorial}><SparkleIcon size={17} aria-hidden="true" />Cara main</button>
+        <a href="/cara-main.html"><BookOpenTextIcon size={17} aria-hidden="true" />Panduan &amp; aturan</a>
         <AccountAccess onOpenProfile={() => setScreen("profile")} openRequest={accountPromptVersion} />
-      </div>
-      <div className="panel stack home-name-panel">
-        <div className="field">
-          <label>Nama pemain</label>
-          <input
-            value={name}
-            onChange={(e) => saveName(e.target.value)}
-            maxLength={20}
-          />
-        </div>
-      </div>
-      <a className="rules-link" href="/cara-main.html">Panduan Ceki Bali dan aturan menang</a>
-      <aside className="home-culture-note">
-        <strong>Ceki adalah warisan budaya Bali</strong>
-        <p>Platform ini untuk bermain dengan sehat dan menyenangkan sambil belajar. Ceki di sini bukan untuk perjudian, dan tidak menyediakan taruhan atau hadiah uang.</p>
-      </aside>
-      <div className="mode-list">
-        <button disabled={!online.connected} onClick={() => {
-          void requireLinkedAccount().then((allowed) => {
-            if (!allowed) return;
-            void online.quickMatch(name).then((result) => { if (result.ok) setScreen("online-lobby"); });
-          });
-        }}>
-          <span>Ceki Kilat<small>{online.connected ? "Langsung cari meja · mulai maksimal 2 menit" : "Menghubungkan ke server…"}</small></span><LightningIcon size={24} weight="duotone" aria-hidden="true" />
-        </button>
-        <button onClick={openPublicTables}>
-          <span>Buat atau cari meja<small>Buat room, pakai kode, atau pilih meja publik</small></span><ArrowSquareOutIcon size={24} aria-hidden="true" />
-        </button>
-        <button onClick={() => setScreen("offline-setup")}>
-          <span>Latihan santai<small>Main melawan 1–4 lawan komputer</small></span><ArrowRightIcon size={24} aria-hidden="true" />
-        </button>
-      </div>
-      </main>
-      <AdSpace placement="rail" />
-    </div>
+      </nav>
+      <p className="rd-culture-note">
+        <strong>Ceki adalah warisan budaya Bali.</strong> Platform ini untuk bermain sehat sambil belajar, tanpa taruhan atau hadiah uang.
+      </p>
+    </main>
   ));
+}
+
+function QuickMatchIntro({ name, connected, busy, error, onBack, onStart, accountLayer }: {
+  name: string;
+  connected: boolean;
+  busy: boolean;
+  error: string | null;
+  onBack: () => void;
+  onStart: () => void;
+  accountLayer: ReactNode;
+}) {
+  const [avatar, setAvatar] = useState<{ style?: string; seed?: string }>({});
+  useEffect(() => {
+    const client = supabase;
+    if (!client) return;
+    let alive = true;
+    void client.auth.getUser().then(async ({ data }) => {
+      if (!data.user) return;
+      const { data: profile } = await client.from("profiles").select("avatar_style,avatar_seed").eq("id", data.user.id).maybeSingle();
+      if (alive && profile) setAvatar({ style: profile.avatar_style ?? undefined, seed: profile.avatar_seed ?? undefined });
+    });
+    return () => { alive = false; };
+  }, []);
+  return (
+    <main className="rd-page rd-kilat">
+      <RdHeader title="Ceki Kilat" onBack={onBack} />
+      {accountLayer}
+      <section className="rd-kilat-hero">
+        <TempleScene />
+        <span className="rd-kilat-emblem"><LightningIcon size={46} weight="fill" aria-hidden="true" /></span>
+      </section>
+      <h2 className="rd-kilat-title">Ceki Kilat</h2>
+      <p className="rd-kilat-copy">Cari lawan secara otomatis dan langsung main!</p>
+      <span className={`rd-status-pill ${connected ? "is-on" : ""}`} role="status"><i />{connected ? "Siap mencarikan lawan…" : "Menghubungkan ke server…"}</span>
+      <div className="rd-kilat-seats" aria-label="Kursi meja Ceki Kilat">
+        <PlayerAvatar name={name} avatar_style={avatar.style} avatar_seed={avatar.seed} className="rd-seat-avatar" />
+        {[0, 1, 2].map((i) => <span key={i} className="rd-seat-empty" aria-hidden="true"><UserIcon size={22} /></span>)}
+        <span className="rd-seat-empty is-more" aria-hidden="true">•••</span>
+      </div>
+      <div className="rd-kilat-eta">
+        <span>Perkiraan waktu tunggu</span>
+        <strong>maks. 2 menit</strong>
+        <small>Kursi yang belum terisi akan diisi bot.</small>
+      </div>
+      {error && <p className="rd-error" role="alert">{error}</p>}
+      <button type="button" className="rd-btn rd-btn-primary rd-btn-block rd-btn-lg rd-push-bottom" disabled={!connected || busy} onClick={onStart}>
+        <LightningIcon size={20} weight="fill" aria-hidden="true" />{busy ? "Mencari meja…" : "Mulai Ceki Kilat"}
+      </button>
+    </main>
+  );
 }
 
 function QuickMatchCountdown({ startedAt }: { startedAt: number }) {
@@ -908,49 +1073,60 @@ function QuickMatchCountdown({ startedAt }: { startedAt: number }) {
     return () => window.clearInterval(timer);
   }, []);
   const seconds = Math.max(0, Math.ceil((startedAt + 120_000 - now) / 1000));
-  return <small>Mulai otomatis dalam {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")} jika kursi belum penuh</small>;
+  return <>
+    <strong>{Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}</strong>
+    <small>Kursi yang belum terisi diisi bot saat waktu habis.</small>
+  </>;
 }
 
-function MobileBottomNav({ screen, setScreen, onOpenPublicTables, unreadCount, onOpenNotifications }: { screen: Screen; setScreen: (screen: Screen) => void; onOpenPublicTables: () => void; unreadCount: number; onOpenNotifications: () => void }) {
-  return <nav className="mobile-bottom-nav" aria-label="Navigasi utama">
-    <button type="button" className={screen === "home" ? "active" : ""} aria-current={screen === "home" ? "page" : undefined} onClick={() => setScreen("home")}>
-      <MobileNavIcon name="home" /><span>Beranda</span>
-    </button>
-    <button type="button" className={screen === "catalog" ? "active" : ""} aria-current={screen === "catalog" ? "page" : undefined} onClick={() => setScreen("catalog")}>
-      <MobileNavIcon name="cards" /><span>Kartu</span>
-    </button>
-    <button type="button" className={screen === "online-lobby" ? "active" : ""} onClick={onOpenPublicTables}>
-      <MobileNavIcon name="public" /><span>Meja publik</span>
-    </button>
-    <button type="button" className={screen === "community" ? "active" : ""} aria-current={screen === "community" ? "page" : undefined} onClick={() => setScreen("community")}>
-      <MobileNavIcon name="community" /><span>Komunitas</span>
-    </button>
-    <button type="button" className="nav-notifications" onClick={onOpenNotifications} aria-label={`Notifikasi${unreadCount ? `, ${unreadCount} belum dibaca` : ""}`}>
-      <span className="nav-icon-wrap"><MobileNavIcon name="notifications" />{unreadCount > 0 && <i>{unreadCount > 9 ? "9+" : unreadCount}</i>}</span><span>Notifikasi</span>
-    </button>
-    <button type="button" className={screen === "profile" ? "active" : ""} aria-current={screen === "profile" ? "page" : undefined} onClick={() => setScreen("profile")}>
-      <MobileNavIcon name="profile" /><span>Profil</span>
-    </button>
+const NAV_ITEMS: { id: NavTab; label: string; Icon: typeof HouseIcon }[] = [
+  { id: "home", label: "Beranda", Icon: HouseIcon },
+  { id: "catalog", label: "Kartu", Icon: CardsThreeIcon },
+  { id: "public", label: "Meja Publik", Icon: UsersThreeIcon },
+  { id: "community", label: "Komunitas", Icon: UsersIcon },
+  { id: "profile", label: "Profil", Icon: UserIcon },
+];
+
+function RdBottomNav({ active, onNavigate }: { active: NavTab | null; onNavigate: (tab: NavTab) => void }) {
+  return <nav className="rd-bottomnav" aria-label="Navigasi utama">
+    {NAV_ITEMS.map(({ id, label, Icon }) => (
+      <button key={id} type="button" className={active === id ? "is-active" : ""} aria-current={active === id ? "page" : undefined} onClick={() => onNavigate(id)}>
+        <Icon size={23} weight={active === id ? "fill" : "regular"} aria-hidden="true" /><span>{label}</span>
+      </button>
+    ))}
   </nav>;
 }
 
-function DesktopTopNav({ screen, setScreen, onOpenPublicTables, unreadCount, onOpenNotifications }: { screen: Screen; setScreen: (screen: Screen) => void; onOpenPublicTables: () => void; unreadCount: number; onOpenNotifications: () => void }) {
-  return <header className="desktop-top-nav">
-    <button type="button" className="desktop-nav-brand" onClick={() => setScreen("home")} aria-label="Ceki Bali, beranda">Ceki<span>Bali</span></button>
+function RdTopNav({ active, onNavigate, unreadCount, onOpenNotifications, notificationsActive }: {
+  active: NavTab | null;
+  onNavigate: (tab: NavTab) => void;
+  unreadCount: number;
+  onOpenNotifications: () => void;
+  notificationsActive: boolean;
+}) {
+  return <header className="rd-topnav">
+    <button type="button" className="rd-topnav-brand" onClick={() => onNavigate("home")} aria-label="Ceki Bali, beranda">
+      <CekiFlower size={30} /><span>Ceki<small>Bali</small></span>
+    </button>
     <nav aria-label="Navigasi utama">
-      <button type="button" className={screen === "home" ? "active" : ""} aria-current={screen === "home" ? "page" : undefined} onClick={() => setScreen("home")}><MobileNavIcon name="home" />Beranda</button>
-      <button type="button" className={screen === "catalog" ? "active" : ""} aria-current={screen === "catalog" ? "page" : undefined} onClick={() => setScreen("catalog")}><MobileNavIcon name="cards" />Kartu</button>
-      <button type="button" className={screen === "online-lobby" ? "active" : ""} aria-current={screen === "online-lobby" ? "page" : undefined} onClick={onOpenPublicTables}><MobileNavIcon name="public" />Meja publik</button>
-      <button type="button" className={screen === "community" ? "active" : ""} aria-current={screen === "community" ? "page" : undefined} onClick={() => setScreen("community")}><MobileNavIcon name="community" />Komunitas</button>
+      {NAV_ITEMS.map(({ id, label, Icon }) => (
+        <button key={id} type="button" className={active === id ? "is-active" : ""} aria-current={active === id ? "page" : undefined} onClick={() => onNavigate(id)}>
+          <Icon size={20} weight={active === id ? "fill" : "regular"} aria-hidden="true" />{label}
+        </button>
+      ))}
     </nav>
-    <div className="desktop-nav-actions"><button type="button" className="desktop-nav-notifications" onClick={onOpenNotifications} aria-label={`Notifikasi${unreadCount ? `, ${unreadCount} belum dibaca` : ""}`}><span className="nav-icon-wrap"><MobileNavIcon name="notifications" />{unreadCount > 0 && <i>{unreadCount > 9 ? "9+" : unreadCount}</i>}</span><span>Notifikasi</span></button><button type="button" className={`desktop-nav-profile ${screen === "profile" ? "active" : ""}`} aria-current={screen === "profile" ? "page" : undefined} onClick={() => setScreen("profile")}><MobileNavIcon name="profile" /><span>Profil</span></button></div>
+    <button
+      type="button"
+      className={`rd-icon-btn rd-bell ${notificationsActive ? "is-active" : ""}`}
+      onClick={onOpenNotifications}
+      aria-label={`Notifikasi${unreadCount ? `, ${unreadCount} belum dibaca` : ""}`}
+      title="Notifikasi"
+      data-tooltip="Notifikasi"
+    >
+      <BellIcon size={23} aria-hidden="true" />
+      {unreadCount > 0 && <i>{unreadCount > 9 ? "9+" : unreadCount}</i>}
+    </button>
   </header>;
-}
-
-function MobileNavIcon({ name }: { name: "home" | "cards" | "public" | "community" | "profile" | "notifications" }) {
-  const icons = { home: HouseIcon, cards: CardsThreeIcon, public: ClubIcon, community: UsersThreeIcon, profile: UserCircleIcon, notifications: BellIcon };
-  const Icon = icons[name];
-  return <Icon size={23} weight="regular" aria-hidden="true" />;
 }
 
 function IncomingFriendInvite({ invite, disabled, onClose, onDecline, onAccept }: {
