@@ -2902,7 +2902,7 @@ h1,h2,h3 { font-family:var(--font-ui); }
   display:grid;
   place-items:center;
   overflow:hidden;
-  background:radial-gradient(ellipse at 50% 48%,#174238 0%,#0b2a23 46%,#061b17 100%);
+  background:radial-gradient(ellipse at 50% 48%,#1a5a37 0%,#0c3621 46%,#072617 100%);
   opacity:1;
   transition:opacity .42s ease;
 }
@@ -2940,4 +2940,32 @@ h1,h2,h3 { font-family:var(--font-ui); }
 @media(prefers-reduced-motion:reduce) {
   .pwa-launch-splash { transition-duration:.12s; }
   .pwa-launch-card-center,.pwa-launch-card-left,.pwa-launch-card-right { animation-duration:.12s; animation-delay:0s; }
+}
+
+/* Portrait phones: give each opponent name its own full-width row above the discard,
+   so short seats no longer cut names down to one letter. */
+@media (orientation:portrait) and (max-width:760px) {
+  .table-wrap .table-arena .seat:has(.seat-discard),
+  .table-wrap .table-arena :is(.slot-right,.slot-top-right) .seat:has(.seat-discard) {
+    grid-template-columns:minmax(0,1fr) auto;
+    grid-template-rows:auto auto auto minmax(0,1fr);
+    grid-template-areas:"name name" "taken discard" "badge discard" ". discard";
+    align-items:start;
+    row-gap:2px;
+  }
+  .table-wrap .table-arena .seat:has(.seat-discard) .seat-details { display:contents; }
+  .table-wrap .table-arena .seat:has(.seat-discard) .player-name-with-avatar { grid-area:name; min-width:0; justify-content:center; }
+  .table-wrap .table-arena .seat:has(.seat-discard) .taken-cards { grid-area:taken; }
+  .table-wrap .table-arena .seat:has(.seat-discard) .badge-ceki { grid-area:badge; }
+  .table-wrap .table-arena .seat:has(.seat-discard) .seat-discard { grid-area:discard; grid-column:auto; grid-row:auto; justify-self:end; }
+  .table-wrap .table-arena :is(.slot-right,.slot-top-right) .seat:has(.seat-discard) .seat-discard { justify-self:end; }
+  .table-wrap .seat .player-name-with-avatar { min-height:22px; gap:3px; }
+  .table-wrap .seat .table-seat-avatar.player-avatar { width:18px; height:18px; }
+  .table-wrap .seat .player-name-with-avatar > span:last-of-type {
+    color:#fff6dc; font-size:.74rem; font-weight:800; line-height:1.15;
+    text-shadow:0 1px 2px rgba(0,0,0,.55);
+    display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2;
+    white-space:normal; overflow-wrap:anywhere; text-align:left;
+  }
+  .table-wrap .seat .player-name-with-avatar > svg { flex:none; width:13px; height:13px; }
 }

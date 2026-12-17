@@ -177,6 +177,17 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
 
   const offline = useOfflineGame();
   const online = useOnlineGame();
+  const [accountLinked, setAccountLinked] = useState(false);
+  useEffect(() => {
+    const client = supabase;
+    if (!client) return;
+    const isLinked = (user: { is_anonymous?: boolean; email?: string; identities?: unknown[] } | null | undefined) =>
+      Boolean(user && (!user.is_anonymous || user.email || user.identities?.length));
+    void client.auth.getSession().then(({ data }) => setAccountLinked(isLinked(data.session?.user)));
+    const { data } = client.auth.onAuthStateChange((_event, session) => setAccountLinked(isLinked(session?.user)));
+    return () => data.subscription.unsubscribe();
+  }, []);
+  /** Online play, Ceki Kilat and community need an account; only bot practice works as a guest. */
   const requireLinkedAccount = useCallback(async () => {
     try {
       const { data } = await supabase?.auth.getSession() ?? { data: { session: null } };
@@ -693,6 +704,7 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
     return withMobileNav((
       <QuickMatchIntro
         name={name}
+        linked={accountLinked}
         connected={online.connected}
         busy={quickMatchBusy}
         error={online.error}
@@ -937,8 +949,8 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
           </div>
         )}
         <div className="rd-inline-actions">
-          <button type="button" className="rd-btn rd-btn-outline" onClick={() => setLobbyMode("create")}><UserPlusIcon size={18} aria-hidden="true" />Buat Meja</button>
-          <button type="button" className="rd-btn rd-btn-outline" onClick={() => setLobbyMode("join")}><SignInIcon size={18} aria-hidden="true" />Pakai Kode</button>
+          <button type="button" className="rd-btn rd-btn-outline" onClick={() => void requireLinkedAccount().then((allowed) => { if (allowed) setLobbyMode("create"); })}><UserPlusIcon size={18} aria-hidden="true" />Buat Meja</button>
+          <button type="button" className="rd-btn rd-btn-outline" onClick={() => void requireLinkedAccount().then((allowed) => { if (allowed) setLobbyMode("join"); })}><SignInIcon size={18} aria-hidden="true" />Pakai Kode</button>
         </div>
         <span className={`rd-server-status ${online.connected ? "is-on" : ""}`}><i />{online.connected ? "Server terhubung" : "Menghubungkan ke server…"}</span>
         {errorLine}
@@ -988,19 +1000,19 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
         <p>Main Ceki secara online, mudah, cepat, dan bersama komunitas.</p>
       </div>
       <div className="rd-home-actions">
-        <button type="button" className="rd-action-card is-primary" onClick={() => setScreen("quick-match")}>
+        <button type="button" className="rd-action-card is-primary" onClick={() => void requireLinkedAccount().then((allowed) => { if (allowed) setScreen("quick-match"); })}>
           <span className="rd-action-icon"><LightningIcon size={26} weight="fill" aria-hidden="true" /></span>
-          <span className="rd-action-text"><strong>Ceki Kilat</strong><small>Cari lawan otomatis sekarang</small></span>
+          <span className="rd-action-text"><strong>Ceki Kilat</strong><small>{accountLinked ? "Cari lawan otomatis sekarang" : "Daftar / masuk dulu untuk main"}</small></span>
           <CaretRightIcon size={22} aria-hidden="true" />
         </button>
-        <button type="button" className="rd-action-card" onClick={() => openLobby("create")}>
+        <button type="button" className="rd-action-card" onClick={() => void requireLinkedAccount().then((allowed) => { if (allowed) openLobby("create"); })}>
           <span className="rd-action-icon"><UsersThreeIcon size={26} aria-hidden="true" /></span>
-          <span className="rd-action-text"><strong>Buat / Gabung Meja</strong><small>Buat meja baru atau pakai kode</small></span>
+          <span className="rd-action-text"><strong>Buat / Gabung Meja</strong><small>{accountLinked ? "Buat meja baru atau pakai kode" : "Daftar / masuk dulu untuk main"}</small></span>
           <CaretRightIcon size={22} aria-hidden="true" />
         </button>
         <button type="button" className="rd-action-card is-quiet" onClick={() => setScreen("offline-setup")}>
           <span className="rd-action-icon"><RobotIcon size={24} aria-hidden="true" /></span>
-          <span className="rd-action-text"><strong>Latihan Lawan Bot</strong><small>Main offline melawan 1–4 lawan komputer</small></span>
+          <span className="rd-action-text"><strong>Latihan Lawan Bot</strong><small>Tanpa akun · main offline melawan 1–4 bot</small></span>
           <CaretRightIcon size={22} aria-hidden="true" />
         </button>
       </div>
@@ -1016,8 +1028,9 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
   ));
 }
 
-function QuickMatchIntro({ name, connected, busy, error, onBack, onStart, accountLayer }: {
+function QuickMatchIntro({ name, linked, connected, busy, error, onBack, onStart, accountLayer }: {
   name: string;
+  linked: boolean;
   connected: boolean;
   busy: boolean;
   error: string | null;
@@ -1059,8 +1072,10 @@ function QuickMatchIntro({ name, connected, busy, error, onBack, onStart, accoun
         <small>Kursi yang belum terisi akan diisi bot.</small>
       </div>
       {error && <p className="rd-error" role="alert">{error}</p>}
-      <button type="button" className="rd-btn rd-btn-primary rd-btn-block rd-btn-lg rd-push-bottom" disabled={!connected || busy} onClick={onStart}>
-        <LightningIcon size={20} weight="fill" aria-hidden="true" />{busy ? "Mencari meja…" : "Mulai Ceki Kilat"}
+      {!linked && <p className="rd-hint rd-center">Ceki Kilat perlu akun. Daftar atau masuk dengan Google, gratis.</p>}
+      <button type="button" className="rd-btn rd-btn-primary rd-btn-block rd-btn-lg rd-push-bottom" disabled={linked && (!connected || busy)} onClick={onStart}>
+        {linked ? <LightningIcon size={20} weight="fill" aria-hidden="true" /> : <SignInIcon size={20} aria-hidden="true" />}
+        {!linked ? "Daftar / Masuk untuk main" : busy ? "Mencari meja…" : "Mulai Ceki Kilat"}
       </button>
     </main>
   );
