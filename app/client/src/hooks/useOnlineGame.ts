@@ -240,6 +240,15 @@ export function useOnlineGame() {
     wireSocket(socket);
     socket.connect();
 
+    // Phones pause background tabs; reconnect right away when the app is shown again
+    // so the player reclaims their seat while the server still holds it.
+    const reconnectIfNeeded = () => {
+      if (document.visibilityState === "visible" && !socket.connected) socket.connect();
+    };
+    document.addEventListener("visibilitychange", reconnectIfNeeded);
+    window.addEventListener("pageshow", reconnectIfNeeded);
+    window.addEventListener("online", reconnectIfNeeded);
+
     const authSubscription = supabase?.auth.onAuthStateChange((event) => {
       if (event === "INITIAL_SESSION") return;
       // Send the refreshed identity to Socket.IO after guest linking or sign-in.
@@ -248,6 +257,9 @@ export function useOnlineGame() {
     }).data.subscription;
 
     return () => {
+      document.removeEventListener("visibilitychange", reconnectIfNeeded);
+      window.removeEventListener("pageshow", reconnectIfNeeded);
+      window.removeEventListener("online", reconnectIfNeeded);
       authSubscription?.unsubscribe();
       socket.disconnect();
       socketRef.current = null;
