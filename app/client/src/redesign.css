@@ -614,3 +614,50 @@ body:has(.rd-bottomnav) .pwa-update-prompt {
   background: #0f4027;
   color: var(--rd-text);
 }
+
+/* ── No sideways scroll; the bottom nav stays pinned ───────── */
+html:has(.rd-scope), body:has(.rd-scope) { overflow-x: clip; overscroll-behavior-x: none; }
+.rd-scope { overflow-x: clip; }
+.rd-page > *, .rd-group-strip, .rd-group-scroll { min-width: 0; }
+.rd-bottomnav { box-sizing: border-box; width: 100%; transform: translateZ(0); }
+
+/* Tooltips on edge controls open inward/downward so they never extend the page. */
+.rd-scope :is(.rd-header-action, .rd-brandbar, .rd-topnav, .rd-search-row, .rd-code-row) button[aria-label]::after,
+.rd-scope .rd-round-arrow::after {
+  top: calc(100% + 8px); bottom: auto;
+}
+.rd-scope :is(.rd-header-action, .rd-brandbar, .rd-topnav, .rd-search-row) button[aria-label]::after,
+.rd-scope .rd-catalog-stage .rd-round-arrow:last-child::after {
+  left: auto; right: 0; transform: translate(0, -4px);
+}
+.rd-scope .rd-catalog-stage .rd-round-arrow:first-child::after { left: 0; transform: translate(0, -4px); }
+.rd-scope :is(.rd-header-action, .rd-brandbar, .rd-topnav, .rd-search-row) button[aria-label]:is(:hover, :focus-visible)::after,
+.rd-scope .rd-catalog-stage .rd-round-arrow:is(:hover, :focus-visible)::after { transform: translate(0, 0); }
+.rd-scope .rd-header-back::after { top: calc(100% + 8px); bottom: auto; left: 0; transform: translate(0, -4px); }
+.rd-scope .rd-header-back:is(:hover, :focus-visible)::after { transform: translate(0, 0); }
+
+/* ── Kartu fits one screen: the card shrinks to the space left over ── */
+.rd-page.rd-catalog {
+  height: 100dvh; min-height: 0; overflow: hidden; gap: 10px;
+}
+.rd-catalog .rd-catalog-stage { flex: 1 1 auto; min-height: 0; grid-template-rows: minmax(0, 1fr); }
+.rd-catalog .rd-catalog-card { box-sizing: border-box; height: 100%; min-height: 0; padding: 8px 22px; }
+.rd-catalog .rd-catalog-card .card { width: auto; height: 100%; max-height: 300px; min-height: 0; }
+.rd-catalog .rd-catalog-name { flex: none; gap: 4px; margin-top: 0; }
+.rd-catalog .rd-catalog-name h2 { font-size: clamp(1.4rem, 4.2dvh, 1.85rem); line-height: 1.1; }
+.rd-catalog .rd-group-strip { flex: none; padding: 9px 10px 8px; }
+.rd-catalog .rd-group-scroll { padding-top: 6px; }
+.rd-catalog .rd-group-scroll button { width: 58px; padding: 5px 3px; gap: 4px; }
+.rd-catalog .rd-group-scroll .card { width: 26px; }
+
+/* Friends of the current card: one compact row, card and name side by side. */
+.rd-catalog .rd-friends-strip { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 10px; }
+.rd-catalog .rd-friends-strip header { display: grid; gap: 2px; }
+.rd-catalog .rd-friends-strip header strong { font-size: 0.9rem; line-height: 1.2; }
+.rd-catalog .rd-group-scroll.is-friends { padding: 0; justify-content: flex-end; }
+.rd-catalog .rd-group-scroll.is-friends button {
+  width: auto; display: flex; align-items: center; gap: 7px; padding: 4px 10px 4px 4px;
+  border-color: var(--rd-line); font-size: 0.82rem; color: var(--rd-cream);
+}
+.rd-catalog .rd-group-scroll.is-friends .card { width: 20px; }
+@media (min-width: 900px) { .rd-page.rd-catalog { height: calc(100dvh - 64px); } }

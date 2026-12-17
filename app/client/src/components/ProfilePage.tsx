@@ -334,8 +334,8 @@ export function ProfilePage({ onClose, onNameChange }: { onClose: () => void; on
     </section>
 
     {isGuest && <section className="rd-card rd-guest-card">
-      <strong>Simpan progres bermainmu</strong>
-      <p>Masuk dengan Google untuk melihat statistik, riwayat, hadiah, dan kode pemain.</p>
+      <strong>Daftar / Masuk dulu</strong>
+      <p>Masuk dengan Google untuk melihat statistik, riwayat, hadiah, dan kode pemain. Belum punya akun? Akun dibuat otomatis.</p>
       <AccountAccess />
     </section>}
 

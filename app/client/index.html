@@ -54,12 +54,45 @@
       href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700;800&family=Lora:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
       rel="stylesheet"
     />
+    <style>
+      /* Inline so the first paint already matches the app while scripts and config load. */
+      html, body { margin: 0; background: #0b331f; }
+      .boot-shell {
+        position: fixed; inset: 0; display: grid; place-items: center;
+        background: radial-gradient(ellipse at 50% 48%, #1a5a37 0%, #0c3621 46%, #072617 100%);
+      }
+      .boot-mark { width: 64px; height: 64px; color: #e2c27c; animation: boot-pulse 1.3s ease-in-out infinite; }
+      .boot-seo { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+      @keyframes boot-pulse { 50% { opacity: .55; transform: scale(.92); } }
+      @media (prefers-reduced-motion: reduce) { .boot-mark { animation: none; } }
+    </style>
+    <noscript>
+      <style>
+        .boot-shell { display: none; }
+        .boot-seo { position: static; width: auto; height: auto; clip: auto; white-space: normal; padding: 24px; color: #f7ecd0; font-family: Georgia, serif; }
+        .boot-seo a { color: #e2c27c; }
+      </style>
+    </noscript>
   </head>
   <body>
     <div id="root">
-      <h1>Ceki Bali</h1>
-      <p>Main kartu online bersama teman atau berlatih melawan bot. Aktifkan JavaScript untuk bermain.</p>
-      <a href="/cara-main.html">Cara bermain Ceki Bali dan aturan menang</a>
+      <div class="boot-shell" aria-hidden="true">
+        <svg class="boot-mark" viewBox="0 0 48 48">
+          <g fill="currentColor">
+            <path d="M24 24C17.5 20.5 14.8 11.2 20.6 5.2c2.4-2.5 6.3-2.1 7.9.9 2.8 5.3.6 12.9-4.5 17.9Z" />
+            <path transform="rotate(72 24 24)" d="M24 24C17.5 20.5 14.8 11.2 20.6 5.2c2.4-2.5 6.3-2.1 7.9.9 2.8 5.3.6 12.9-4.5 17.9Z" />
+            <path transform="rotate(144 24 24)" d="M24 24C17.5 20.5 14.8 11.2 20.6 5.2c2.4-2.5 6.3-2.1 7.9.9 2.8 5.3.6 12.9-4.5 17.9Z" />
+            <path transform="rotate(216 24 24)" d="M24 24C17.5 20.5 14.8 11.2 20.6 5.2c2.4-2.5 6.3-2.1 7.9.9 2.8 5.3.6 12.9-4.5 17.9Z" />
+            <path transform="rotate(288 24 24)" d="M24 24C17.5 20.5 14.8 11.2 20.6 5.2c2.4-2.5 6.3-2.1 7.9.9 2.8 5.3.6 12.9-4.5 17.9Z" />
+          </g>
+          <circle cx="24" cy="24" r="3.4" fill="#0d3b24" />
+        </svg>
+      </div>
+      <div class="boot-seo">
+        <h1>Ceki Bali</h1>
+        <p>Main kartu online bersama teman atau berlatih melawan bot. Aktifkan JavaScript untuk bermain.</p>
+        <a href="/cara-main.html">Cara bermain Ceki Bali dan aturan menang</a>
+      </div>
     </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

@@ -48,21 +48,21 @@ export function CardCatalog({ onClose }: { onClose: () => void }) {
       <span className="rd-pill">Kelompok {group.label}</span>
       <small>{index + 1} / {CARD_DEFS.length} · {card.suit === "honor" ? "Kartu bunga" : `${card.suit} ${card.rank}`}</small>
     </div>
+    <section className="rd-card rd-group-strip rd-friends-strip" aria-label="Teman satu kelompok">
+      <header><strong>Teman satu kelompok</strong><span>{friends.length} kartu</span></header>
+      <div className="rd-group-scroll is-friends">
+        {friends.map((friend) => <button type="button" key={friend.id} onClick={() => openCard(friend.id)} aria-label={`Lihat ${baliName(friend.id)}`}>
+          <CardView card={{ instanceId: `friend-${friend.id}`, cardId: friend.id }} />
+          <span>{baliName(friend.id)}</span>
+        </button>)}
+      </div>
+    </section>
     <section className="rd-card rd-group-strip" aria-label="Kelompok kartu">
       <header><strong>Kelompok Kartu</strong><span>Geser untuk lihat <CaretRightIcon size={13} aria-hidden="true" /></span></header>
       <div className="rd-group-scroll">
         {CARD_GROUPS.map((item) => <button type="button" key={item.key} className={item.key === group.key ? "is-active" : ""} aria-pressed={item.key === group.key} onClick={() => openCard(item.cards[0]!.id)}>
           <CardView card={{ instanceId: `group-${item.key}`, cardId: item.key === group.key ? card.id : item.cards[0]!.id }} />
           <span>{item.label}</span>
-        </button>)}
-      </div>
-    </section>
-    <section className="rd-card rd-group-strip" aria-label="Teman satu kelompok">
-      <header><strong>Teman satu kelompok</strong><span>{friends.length} kartu</span></header>
-      <div className="rd-group-scroll is-friends">
-        {friends.map((friend) => <button type="button" key={friend.id} onClick={() => openCard(friend.id)} aria-label={`Lihat ${baliName(friend.id)}`}>
-          <CardView card={{ instanceId: `friend-${friend.id}`, cardId: friend.id }} />
-          <span>{baliName(friend.id)}</span>
         </button>)}
       </div>
     </section>
