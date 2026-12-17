@@ -350,6 +350,7 @@ function queueRoomDeletion(room: Room): void {
 }
 
 const app = express();
+app.use(express.json({ limit: "2kb" }));
 app.use("/api", management(
   () => [...rooms.values()].filter(r => r.state.phase.startsWith("turn_")).length,
   () => io.emit("cards:updated", catalog())
@@ -358,6 +359,39 @@ app.use(cors());
 app.get("/health", (_req, res) => res.json({ ok: true }));
 app.get("/api/rooms", (_req, res) => {
   res.json({ rooms: listPublicRooms() });
+});
+app.post("/api/profile/ensure", async (req, res) => {
+  if (!supabaseAdmin) return res.status(503).json({ error: "Penyimpanan akun belum aktif di server." });
+  const authorization = req.get("authorization") ?? "";
+  const token = authorization.startsWith("Bearer ") ? authorization.slice(7) : "";
+  const userId = await verifySupabaseAccessToken(token);
+  if (!userId) return res.status(401).json({ error: "Sesi akun tidak valid. Masuk kembali." });
+
+  const submittedName = typeof req.body?.displayName === "string" ? req.body.displayName.trim() : "";
+  const displayName = (submittedName || "Pemain").slice(0, 20);
+  const profileFields = "player_code,display_name";
+  const existing = await supabaseAdmin.from("profiles").select(profileFields).eq("id", userId).maybeSingle();
+  if (existing.error) {
+    const missingCodeColumn = existing.error.code === "42703" || existing.error.code === "PGRST204";
+    return res.status(500).json({ error: missingCodeColumn
+      ? "Kolom kode pemain belum tersedia. Terapkan migration 0003_public_player_identity.sql di Supabase."
+      : "Profil gagal dimuat dari Supabase." });
+  }
+  if (existing.data) return res.json({ profile: existing.data });
+
+  const inserted = await supabaseAdmin.from("profiles").insert({ id: userId, display_name: displayName })
+    .select(profileFields).single();
+  if (!inserted.error && inserted.data) return res.json({ profile: inserted.data });
+
+  // A profile trigger may create the row at the same time as this recovery request.
+  if (inserted.error?.code === "23505") {
+    const raced = await supabaseAdmin.from("profiles").select(profileFields).eq("id", userId).maybeSingle();
+    if (!raced.error && raced.data) return res.json({ profile: raced.data });
+  }
+  const migrationMissing = inserted.error?.code === "42703" || inserted.error?.code === "PGRST204";
+  return res.status(500).json({ error: migrationMissing
+    ? "Kolom kode pemain belum tersedia. Terapkan migration 0003_public_player_identity.sql di Supabase."
+    : "Profil pemain gagal dibuat. Coba muat ulang halaman." });
 });
 
 app.use("/admin", (_req, res, next) => { res.set("X-Robots-Tag", "noindex"); next(); });
