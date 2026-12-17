@@ -36,6 +36,11 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT ?? 3001);
 const LOBBY_CHANNEL = "lobby";
 const TABLE_ACTION_COOLDOWN_MS = 12_000;
+/**
+ * How long a player who drops (app minimized, screen locked, weak signal) keeps
+ * their seat in a waiting or finished room before it is released.
+ */
+const DISCONNECT_GRACE_MS = Math.max(10_000, Number(process.env.CEKI_DISCONNECT_GRACE_MS) || 5 * 60_000);
 
 interface Room {
   code: string;
@@ -57,6 +62,8 @@ interface Room {
   persistQueue?: Promise<void>;
   resultRecorded?: boolean;
   quickMatchTimer?: ReturnType<typeof setTimeout> | null;
+  /** playerId -> pending seat release after an unexpected disconnect */
+  disconnectTimers?: Map<string, ReturnType<typeof setTimeout>>;
 }
 
 const rooms = new Map<string, Room>();
@@ -566,6 +573,7 @@ io.on("connection", (socket) => {
 
     detachSocketFromAllRooms(socket.id);
     room.sockets.set(socket.id, playerId);
+    clearDisconnectTimer(room, playerId);
     socket.leave(LOBBY_CHANNEL);
     socket.join(room.code);
     if (room.state.players.length >= 5) startQuickMatch(io, room);
@@ -626,6 +634,7 @@ io.on("connection", (socket) => {
     previousRoom.sockets.delete(socket.id);
     socket.leave(previousRoom.code);
     nextRoom.sockets.set(socket.id, playerId);
+    clearDisconnectTimer(nextRoom, playerId);
     queueRoomSnapshot(previousRoom);
     queueRoomSnapshot(nextRoom);
     socket.join(nextRoom.code);
@@ -664,6 +673,7 @@ io.on("connection", (socket) => {
     previousRoom.sockets.delete(socket.id);
     socket.leave(previousRoom.code);
     nextRoom.sockets.set(socket.id, playerId);
+    clearDisconnectTimer(nextRoom, playerId);
     queueRoomSnapshot(previousRoom);
     queueRoomSnapshot(nextRoom);
     socket.join(nextRoom.code);
@@ -748,6 +758,7 @@ io.on("connection", (socket) => {
       if (room.state.players.some((p) => p.id === playerId)) {
         detachSocketFromAllRooms(socket.id);
         room.sockets.set(socket.id, playerId);
+        clearDisconnectTimer(room, playerId);
         const p = room.state.players.find((x) => x.id === playerId)!;
         p.connected = true;
         p.name = name;
@@ -811,6 +822,7 @@ io.on("connection", (socket) => {
       player.connected = true;
       detachSocketFromAllRooms(socket.id);
       room.sockets.set(socket.id, playerId);
+      clearDisconnectTimer(room, playerId);
       queueRoomSnapshot(room);
       socket.leave(LOBBY_CHANNEL);
       socket.join(code);
@@ -1140,6 +1152,55 @@ function detachSocketFromAllRooms(socketId: string): void {
   }
 }
 
+function clearDisconnectTimer(room: Room, playerId: string): void {
+  const timer = room.disconnectTimers?.get(playerId);
+  if (timer) clearTimeout(timer);
+  room.disconnectTimers?.delete(playerId);
+}
+
+function clearAllDisconnectTimers(room: Room): void {
+  for (const timer of room.disconnectTimers?.values() ?? []) clearTimeout(timer);
+  room.disconnectTimers?.clear();
+}
+
+function isPlayerAttached(room: Room, playerId: string): boolean {
+  return [...room.sockets.values()].includes(playerId);
+}
+
+/** Waiting and finished rooms close once nobody is attached and no seat is still held. */
+function isRoomAbandoned(room: Room): boolean {
+  return (room.state.phase === "waiting" || room.state.phase === "ended")
+    && room.sockets.size === 0
+    && !room.disconnectTimers?.size;
+}
+
+function deleteRoom(room: Room): void {
+  clearTurnTimer(room);
+  clearPauseTimer(room);
+  clearStartCountdown(room);
+  clearQuickMatchTimer(room);
+  clearBotTimer(room);
+  clearAllDisconnectTimers(room);
+  rooms.delete(room.code);
+  queueRoomDeletion(room);
+}
+
+function scheduleSeatRelease(io: Server, room: Room, playerId: string): void {
+  clearDisconnectTimer(room, playerId);
+  const timers = room.disconnectTimers ?? (room.disconnectTimers = new Map());
+  timers.set(playerId, setTimeout(() => {
+    timers.delete(playerId);
+    if (rooms.get(room.code) !== room || isPlayerAttached(room, playerId)) return;
+    if (room.state.phase === "waiting") room.state = removePlayer(room.state, playerId).state;
+    if (isRoomAbandoned(room)) deleteRoom(room);
+    else {
+      queueRoomSnapshot(room);
+      emitRoom(io, room);
+    }
+    broadcastLobby(io);
+  }, DISCONNECT_GRACE_MS));
+}
+
 function leaveCurrentRoom(
   socket: { id: string; leave: (r: string) => void },
   io: Server,
@@ -1150,34 +1211,28 @@ function leaveCurrentRoom(
   const playerId = room.sockets.get(socket.id);
   room.sockets.delete(socket.id);
   socket.leave(room.code);
-  if (playerId) {
-    if (opts?.permanent || room.state.phase === "waiting") {
+  // Another tab of the same player may still be attached; then nothing changes.
+  if (playerId && (opts?.permanent || !isPlayerAttached(room, playerId))) {
+    if (opts?.permanent) {
+      clearDisconnectTimer(room, playerId);
       room.state = removePlayer(room.state, playerId).state;
     } else {
-      // Mid-game disconnect: keep seat for reconnect
+      // Unexpected disconnect: keep the seat so the player can come back.
       const p = room.state.players.find((x) => x.id === playerId);
       if (p) p.connected = false;
       room.state = {
         ...room.state,
         lastAction: `${p?.name ?? "Pemain"} disconnected`,
       };
+      if (room.state.phase === "waiting" || room.state.phase === "ended") scheduleSeatRelease(io, room, playerId);
     }
   }
-  if (room.sockets.size === 0) {
-    // Keep mid-game room a bit for refresh; drop empty waiting rooms
-    if (room.state.phase === "waiting" || room.state.phase === "ended") {
-      clearTurnTimer(room);
-      clearPauseTimer(room);
-      clearStartCountdown(room);
-      clearQuickMatchTimer(room);
-      clearBotTimer(room);
-      rooms.delete(room.code);
-      queueRoomDeletion(room);
-    }
-    // Mid-game with 0 sockets: keep room in memory for rejoin (until process sleep)
+  if (isRoomAbandoned(room)) {
+    deleteRoom(room);
   } else {
+    // Mid-game rooms and rooms with held seats stay in memory for rejoin.
     queueRoomSnapshot(room);
-    emitRoom(io, room);
+    if (room.sockets.size > 0) emitRoom(io, room);
   }
   broadcastLobby(io);
 }

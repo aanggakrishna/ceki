@@ -603,7 +603,7 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
                 <PlayerAvatar name={p.name} avatar_style="lorelei-neutral" avatar_seed={p.id} className="rd-list-avatar" />
                 <div className="rd-list-text">
                   <strong>{p.name}{p.id === online.playerId ? " (Anda)" : ""}</strong>
-                  <small>{p.id === ps.ownerId ? "Host" : p.kind === "bot" ? "Bot" : "Pemain"}</small>
+                  <small>{p.id === ps.ownerId ? "Host" : p.kind === "bot" ? "Bot" : "Pemain"}{p.kind !== "bot" && p.connected === false ? " · terputus, kursi ditahan 5 menit" : ""}</small>
                 </div>
                 {p.kind === "bot" && isOwner && (
                   <button type="button" className="rd-btn rd-btn-outline rd-btn-sm" onClick={() => online.removeBot(p.id)} aria-label={`Keluarkan ${p.name}`}>Keluarkan</button>
