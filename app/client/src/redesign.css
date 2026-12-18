@@ -730,36 +730,6 @@ html:has(.rd-scope), body:has(.rd-scope) { overflow-x: clip; overscroll-behavior
 
 /* ── Public replays ────────────────────────────────────────── */
 .rd-replay-item .rd-room-info small { display: block; }
-.rd-replay-status { display: grid; gap: 3px; text-align: center; }
-.rd-replay-status strong { color: var(--rd-cream); font: 600 1rem var(--rd-serif); }
-.rd-replay-status small, .rd-replay-step { color: var(--rd-muted); font-size: 0.78rem; }
-.rd-replay-result { display: flex; align-items: center; gap: 10px; color: var(--rd-gold); }
-.rd-replay-result div { display: grid; flex: 1; gap: 2px; }
-.rd-replay-result strong { color: var(--rd-cream); font-family: var(--rd-serif); }
-.rd-replay-result small { color: var(--rd-muted); }
-.rd-replay-result .card { width: 34px; }
-.rd-replay-seats { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
-.rd-replay-seat { display: grid; gap: 6px; padding: 10px; border: 1px solid var(--rd-line); border-radius: 12px; background: var(--rd-panel-flat); }
-.rd-replay-seat.is-turn { border-color: var(--rd-line-strong); }
-.rd-replay-seat.is-actor { box-shadow: 0 0 0 1px var(--rd-gold) inset; }
-.rd-replay-seat.is-winner { border-color: var(--rd-gold); background: rgba(226, 194, 124, 0.12); }
-.rd-replay-seat-head { display: flex; align-items: center; gap: 8px; color: var(--rd-gold); }
-.rd-replay-seat-head strong { color: var(--rd-cream); font: 600 0.95rem var(--rd-serif); }
-.rd-replay-seat-head .rd-pill { padding: 1px 8px; font-size: 0.7rem; }
-.rd-replay-seat-head .rd-pill.is-gold { border-color: var(--rd-gold); color: var(--rd-gold); }
-.rd-replay-hand, .rd-replay-pile { display: flex; flex-wrap: wrap; align-items: center; gap: 3px; }
-.rd-replay-hand .card { width: clamp(22px, 7.2vw, 34px); }
-.rd-replay-pile { opacity: 0.85; }
-.rd-replay-pile small { margin-right: 4px; color: var(--rd-muted); font-size: 0.7rem; }
-.rd-replay-pile .card { width: 20px; }
-.rd-replay-controls {
-  position: sticky; bottom: calc(var(--rd-nav-h) + 8px + env(safe-area-inset-bottom)); z-index: 2; display: grid; gap: 8px; padding: 10px 12px;
-  border: 1px solid var(--rd-line-strong); border-radius: 14px; background: rgba(8, 40, 24, 0.95); box-shadow: var(--rd-shadow);
-}
-.rd-replay-controls input[type="range"] { width: 100%; accent-color: var(--rd-gold); }
-.rd-replay-buttons { display: flex; align-items: center; justify-content: center; gap: 8px; }
-.rd-replay-buttons .rd-btn-primary { min-width: 120px; }
-@media (min-width: 900px) { .rd-replay-controls { bottom: 12px; } }
 
 /* ── Live spectating ───────────────────────────────────────── */
 .rd-live-badge {
