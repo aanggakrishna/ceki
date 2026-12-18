@@ -7,7 +7,7 @@ import type { RoomVisibility } from "@ceki/shared";
 import { AccountAccess } from "./components/AccountAccess";
 import { ProfileSetup } from "./components/ProfileSetup";
 import { PlayerAvatar } from "./components/PlayerAvatar";
-import { ArrowClockwiseIcon, ArrowLeftIcon, ArrowRightIcon, BellIcon, BookOpenTextIcon, CardsThreeIcon, CaretRightIcon, ClipboardTextIcon, ClubIcon, GlobeIcon, HouseIcon, LightningIcon, LockSimpleIcon, MagnifyingGlassIcon, RobotIcon, ShareNetworkIcon, SignInIcon, SlidersHorizontalIcon, SparkleIcon, TextboxIcon, UserIcon, UserPlusIcon, UsersIcon, UsersThreeIcon, XIcon, CopyIcon } from "@phosphor-icons/react";
+import { ArrowClockwiseIcon, ArrowLeftIcon, ArrowRightIcon, BellIcon, BookOpenTextIcon, CardsThreeIcon, CaretRightIcon, ClipboardTextIcon, ClubIcon, FilmStripIcon, SignOutIcon, GlobeIcon, HouseIcon, LightningIcon, LockSimpleIcon, MagnifyingGlassIcon, RobotIcon, ShareNetworkIcon, SignInIcon, SlidersHorizontalIcon, SparkleIcon, TextboxIcon, UserIcon, UserPlusIcon, UsersIcon, UsersThreeIcon, XIcon, CopyIcon } from "@phosphor-icons/react";
 import { supabase } from "./lib/supabase";
 import type { GameInviteRow } from "./components/CommunityPage";
 import { AdSpace } from "./components/AdSpace";
@@ -17,6 +17,10 @@ import { SplashIntro } from "./components/SplashIntro";
 import { getBrowserValue, setBrowserValue } from "./lib/browserStorage";
 import { useOfflineGame } from "./hooks/useOfflineGame";
 import { useOnlineGame, type FriendGameInvite } from "./hooks/useOnlineGame";
+import { useMyAvatar } from "./hooks/useMyAvatar";
+import { seatAvatar } from "./lib/avatars";
+import { onServiceWorkerMessage, syncPushToken } from "./lib/push";
+import { preloadShareAssets } from "./lib/share";
 import {
   buildRoomShareUrl,
   getRoomCodeFromUrl,
@@ -37,9 +41,11 @@ type Screen =
   | "join-link"
   | "shared-profile"
   | "quick-match"
-  | "notifications";
+  | "notifications"
+  | "replay"
+  | "live";
 
-const SCREENS: Screen[] = ["home", "catalog", "profile", "community", "offline-setup", "offline-play", "online-lobby", "online-play", "join-link", "shared-profile", "quick-match", "notifications"];
+const SCREENS: Screen[] = ["home", "catalog", "profile", "community", "offline-setup", "offline-play", "online-lobby", "online-play", "join-link", "shared-profile", "quick-match", "notifications", "replay", "live"];
 const ROOM_CODE_LENGTH = 4;
 const ROOM_CODE_PATTERN = /[^A-HJ-NP-Z2-9]/g;
 type NavTab = "home" | "catalog" | "public" | "community" | "profile";
@@ -50,6 +56,10 @@ const FriendPickerModal = lazy(() => import("./components/CommunityPage").then((
 const NotificationCenter = lazy(() => import("./components/NotificationCenter").then((module) => ({ default: module.NotificationCenter })));
 const ProfilePage = lazy(() => import("./components/ProfilePage").then((module) => ({ default: module.ProfilePage })));
 const GameTable = lazy(() => import("./components/GameTable").then((module) => ({ default: module.GameTable })));
+const ReplayList = lazy(() => import("./components/ReplayPage").then((module) => ({ default: module.ReplayList })));
+const LiveGameList = lazy(() => import("./components/ReplayPage").then((module) => ({ default: module.LiveGameList })));
+const LiveViewer = lazy(() => import("./components/ReplayPage").then((module) => ({ default: module.LiveViewer })));
+const ReplayViewer = lazy(() => import("./components/ReplayPage").then((module) => ({ default: module.ReplayViewer })));
 const SharedProfilePage = lazy(() => import("./components/CommunityPage").then((module) => ({ default: module.SharedProfilePage })));
 
 function getProfileCodeFromUrl(): string | null {
@@ -93,6 +103,29 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
     }
   }, []);
   const [unreadNotifications, setUnreadNotifications] = useState(0);
+  const myAvatar = useMyAvatar();
+  const [publicTab, setPublicTab] = useState<"rooms" | "replays">("rooms");
+  const [replayId, setReplayId] = useState<string | null>(null);
+  const [liveCode, setLiveCode] = useState<string | null>(null);
+  useEffect(() => { preloadShareAssets(); }, []);
+  // Push notification taps open the app with ?open=notifications.
+  useEffect(() => {
+    const openFromUrl = (href: string) => {
+      const url = new URL(href, window.location.origin);
+      if (url.searchParams.get("open") !== "notifications") return;
+      setScreen("notifications");
+      const current = new URL(window.location.href);
+      current.searchParams.delete("open");
+      window.history.replaceState({}, "", current);
+    };
+    openFromUrl(window.location.href);
+    return onServiceWorkerMessage((message) => {
+      if (message.type === "ceki-open" && message.url) openFromUrl(message.url);
+      if (message.type === "ceki-push") {
+        void supabase?.rpc("get_my_notifications").then(({ data }) => setUnreadNotifications(Number(data?.[0]?.unread_count ?? 0)));
+      }
+    });
+  }, [setScreen]);
   const [accountPromptVersion, setAccountPromptVersion] = useState(0);
   const [name, setName] = useState(
     () => getBrowserValue("ceki-name") || "Pemain"
@@ -120,6 +153,7 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
     const claimForUser = async (userId: string | undefined, anonymous: boolean | undefined) => {
       if (!userId) return;
       if (!anonymous) {
+        void syncPushToken();
         const { data, error } = await client.rpc("claim_daily_checkin");
         const reward = data?.[0];
         if (!error && reward?.claimed) {
@@ -162,6 +196,7 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
   const [invitePicks, setInvitePicks] = useState<string[]>([]);
   const [friendPickerOpen, setFriendPickerOpen] = useState(false);
   const [creatingRoom, setCreatingRoom] = useState(false);
+  const createCancelledRef = useRef(false);
   const [quickMatchBusy, setQuickMatchBusy] = useState(false);
   const [publicQuery, setPublicQuery] = useState("");
   const [publicFilter, setPublicFilter] = useState<"all" | "open" | "almost">("all");
@@ -211,7 +246,7 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
   useEffect(() => {
     if (!online.inRoom) return;
     if (screen === "offline-play" || screen === "offline-setup") return;
-    if (screen === "profile" || screen === "catalog" || screen === "community" || screen === "notifications") return;
+    if (screen === "profile" || screen === "catalog" || screen === "community" || screen === "notifications" || screen === "replay" || screen === "live") return;
     if (online.publicState?.phase === "waiting") {
       setScreen("online-lobby");
     } else if (
@@ -222,6 +257,19 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
       setScreen("online-play");
     }
   }, [online.inRoom, online.publicState?.phase, screen]);
+
+  // The host cancelled the waiting table this player was in.
+  useEffect(() => {
+    if (!online.roomClosedNotice) return;
+    setRoomInUrl(null);
+    setPendingLinkCode(null);
+    setShareHint(online.roomClosedNotice);
+    setLobbyMode("public");
+    setPublicTab("rooms");
+    setScreen("online-lobby");
+    online.clearRoomClosedNotice();
+    window.setTimeout(() => setShareHint(null), 5000);
+  }, [online.roomClosedNotice, online.clearRoomClosedNotice, setScreen]);
 
   // Refresh public room list when entering online lobby
   useEffect(() => {
@@ -327,7 +375,7 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
   const navActive: NavTab | null = screen === "catalog" ? "catalog"
     : screen === "community" ? "community"
     : screen === "profile" || screen === "shared-profile" ? "profile"
-    : screen === "online-lobby" && (online.inRoom || lobbyMode === "public") ? "public"
+    : screen === "replay" || screen === "live" || (screen === "online-lobby" && (online.inRoom || lobbyMode === "public")) ? "public"
     : screen === "home" || screen === "quick-match" || screen === "offline-setup" || screen === "online-lobby" ? "home"
     : null;
   const navigate = (tab: NavTab) => {
@@ -554,7 +602,7 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
           <p className="rd-kilat-copy">Menyiapkan meja lima pemain untukmu.</p>
           <span className={`rd-status-pill ${online.connected ? "is-on" : ""}`} role="status"><i />{ps.players.length} dari 5 kursi terisi</span>
           <div className="rd-kilat-seats">
-            {ps.players.map((p) => <PlayerAvatar key={p.id} name={p.name} avatar_style="lorelei-neutral" avatar_seed={p.id} className="rd-seat-avatar" />)}
+            {ps.players.map((p) => <PlayerAvatar key={p.id} name={p.name} {...seatAvatar(p)} className="rd-seat-avatar" />)}
             {Array.from({ length: emptySeats }, (_, i) => <span key={i} className="rd-seat-empty" aria-hidden="true"><UserIcon size={22} /></span>)}
           </div>
           <div className="rd-kilat-eta"><span>Perkiraan waktu tunggu</span><QuickMatchCountdown startedAt={ps.quickMatchStartedAt} /></div>
@@ -600,7 +648,7 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
           <ul className="rd-list">
             {ps.players.map((p) => (
               <li key={p.id} className="rd-list-item">
-                <PlayerAvatar name={p.name} avatar_style="lorelei-neutral" avatar_seed={p.id} className="rd-list-avatar" />
+                <PlayerAvatar name={p.name} {...seatAvatar(p)} className="rd-list-avatar" />
                 <div className="rd-list-text">
                   <strong>{p.name}{p.id === online.playerId ? " (Anda)" : ""}</strong>
                   <small>{p.id === ps.ownerId ? "Host" : p.kind === "bot" ? "Bot" : "Pemain"}{p.kind !== "bot" && p.connected === false ? " · terputus, kursi ditahan 5 menit" : ""}</small>
@@ -634,8 +682,27 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
             {online.startCountdown != null ? `Mulai dalam ${online.startCountdown}…` : `Mulai permainan (${ps.players.length})`}
           </button>
         ) : <p className="rd-hint rd-center">Menunggu host memulai permainan…</p>}
+        <div className="rd-share-row">
+          <button type="button" className="rd-btn rd-btn-outline" onClick={leaveWaiting} disabled={online.startCountdown != null}>
+            <SignOutIcon size={18} aria-hidden="true" />Keluar dari meja
+          </button>
+          {isOwner && <button type="button" className="rd-btn rd-btn-danger" disabled={online.startCountdown != null} onClick={() => {
+            const others = ps.players.filter((p) => p.kind === "human" && p.id !== online.playerId).length;
+            if (others && !window.confirm(`Batalkan meja? ${others} pemain lain akan dikeluarkan.`)) return;
+            void online.closeRoom().then((result) => {
+              if (!result.ok) return;
+              setRoomInUrl(null);
+              setPendingLinkCode(null);
+              setShareHint(null);
+              setLobbyMode("create");
+              setScreen("online-lobby");
+            });
+          }}>
+            <XIcon size={18} aria-hidden="true" />Batalkan meja
+          </button>}
+        </div>
         <p className="rd-hint rd-center">
-          Host bisa memulai mulai 2 pemain (bot ikut dihitung), maksimal {ps.maxPlayers}. Bot otomatis keluar saat ada pemain lain yang masuk.
+          Host bisa memulai mulai 2 pemain (bot ikut dihitung), maksimal {ps.maxPlayers}. Bot otomatis keluar saat ada pemain lain yang masuk. Keluar dari meja menyerahkan peran host ke pemain lain; Batalkan meja menutupnya untuk semua.
         </p>
         {friendInviteOpen && <FriendInviteModal roomCode={code} onClose={() => setFriendInviteOpen(false)} friendPresence={online.friendPresence} watchFriends={online.watchFriends} onInvite={(playerId) => online.inviteFriendToRoom(playerId, code)} />}
       </main>
@@ -689,7 +756,7 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
           type="button"
           className="rd-btn rd-btn-primary rd-btn-block rd-btn-lg rd-push-bottom"
           onClick={() => {
-            offline.start({ name, botCount });
+            offline.start({ name, botCount, avatarStyle: myAvatar.style, avatarSeed: myAvatar.seed });
             setScreen("offline-play");
           }}
         >
@@ -730,11 +797,29 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
     const errorLine = online.error ? <p className="rd-error" role="alert">{online.error}</p> : null;
 
     if (lobbyMode === "create") {
+      const cancelCreate = () => {
+        if (creatingRoom) {
+          // The server may still answer; the room is closed as soon as it exists.
+          createCancelledRef.current = true;
+          setCreatingRoom(false);
+        }
+        setInvitePicks([]);
+        setRoomName("");
+        setScreen("home");
+      };
       const submit = () => {
         void requireLinkedAccount().then(async (allowed) => {
           if (!allowed) return;
+          createCancelledRef.current = false;
           setCreatingRoom(true);
           const res = await online.createRoom(name, { visibility, roomName: roomName.trim() || undefined, maxPlayers });
+          if (createCancelledRef.current) {
+            createCancelledRef.current = false;
+            if (res.ok) await online.closeRoom();
+            setRoomInUrl(null);
+            setScreen("home");
+            return;
+          }
           if (res.ok && res.code) {
             const createdCode = res.code;
             setRoomInUrl(createdCode);
@@ -753,7 +838,7 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
       };
       return withMobileNav((
         <main className="rd-page rd-form-page">
-          <RdHeader title="Buat Meja" subtitle="Atur meja sesuai keinginanmu." onBack={() => setScreen("home")} />
+          <RdHeader title="Buat Meja" subtitle="Atur meja sesuai keinginanmu." onBack={cancelCreate} backLabel="Batal buat meja" />
           {accountLayer}
           <div className="rd-form">
             <label className="rd-label" htmlFor="rd-room-name">Nama Meja</label>
@@ -788,6 +873,9 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
           {errorLine}
           <button type="button" className="rd-btn rd-btn-primary rd-btn-block rd-btn-lg" disabled={!online.connected || creatingRoom} onClick={submit}>
             <UserPlusIcon size={20} aria-hidden="true" />{creatingRoom ? "Membuat meja…" : "Buat Meja"}
+          </button>
+          <button type="button" className="rd-btn rd-btn-outline rd-btn-block" onClick={cancelCreate}>
+            <XIcon size={18} aria-hidden="true" />{creatingRoom ? "Batalkan pembuatan meja" : "Batal"}
           </button>
           {!online.connected && <p className="rd-hint rd-center">Menghubungkan ke server…</p>}
           <p className="rd-switch-link">Sudah punya kode? <button type="button" onClick={() => setLobbyMode("join")}>Pakai Kode</button></p>
@@ -887,6 +975,15 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
           action={<button type="button" className="rd-text-action" disabled={!online.connected} onClick={() => online.refreshLobby()}><ArrowClockwiseIcon size={18} aria-hidden="true" />Muat Ulang</button>}
         />
         {accountLayer}
+        <nav className="rd-seg" aria-label="Meja publik">
+          <button type="button" className={publicTab === "rooms" ? "is-active" : ""} aria-pressed={publicTab === "rooms"} onClick={() => setPublicTab("rooms")}><UsersThreeIcon size={17} aria-hidden="true" />Meja Tersedia</button>
+          <button type="button" className={publicTab === "replays" ? "is-active" : ""} aria-pressed={publicTab === "replays"} onClick={() => setPublicTab("replays")}><FilmStripIcon size={17} aria-hidden="true" />Tonton</button>
+        </nav>
+        {publicTab === "replays" ? <>
+          <LiveGameList connected={online.connected} listLiveGames={online.listLiveGames} onWatch={(code) => { setLiveCode(code); setScreen("live"); }} />
+          <h2 className="rd-section-label"><i />Replay selesai</h2>
+          <ReplayList onOpen={(id) => { setReplayId(id); setScreen("replay"); }} />
+        </> : <>
         <div className="rd-search-row">
           <label className="rd-input">
             <MagnifyingGlassIcon size={19} aria-hidden="true" />
@@ -954,8 +1051,16 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
         </div>
         <span className={`rd-server-status ${online.connected ? "is-on" : ""}`}><i />{online.connected ? "Server terhubung" : "Menghubungkan ke server…"}</span>
         {errorLine}
+        </>}
       </main>
     ));
+  }
+
+  if (screen === "live" && liveCode) {
+    return withMobileNav(<LiveViewer code={liveCode} connected={online.connected} watchLiveGame={online.watchLiveGame} onClose={() => { setLobbyMode("public"); setPublicTab("replays"); setScreen("online-lobby"); }} />);
+  }
+  if (screen === "replay" && replayId) {
+    return withMobileNav(<ReplayViewer replayId={replayId} onClose={() => { setLobbyMode("public"); setPublicTab("replays"); setScreen("online-lobby"); }} />);
   }
 
   if (screen === "profile") return withMobileNav(<ProfilePage onClose={() => setScreen("home")} onNameChange={saveName} />);
@@ -1019,7 +1124,7 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
       <nav className="rd-home-links" aria-label="Panduan dan akun">
         <button type="button" onClick={onOpenTutorial}><SparkleIcon size={17} aria-hidden="true" />Cara main</button>
         <a href="/cara-main.html"><BookOpenTextIcon size={17} aria-hidden="true" />Panduan &amp; aturan</a>
-        <AccountAccess onOpenProfile={() => setScreen("profile")} openRequest={accountPromptVersion} />
+        <AccountAccess onOpenProfile={() => setScreen("profile")} openRequest={accountPromptVersion} hideTrigger={accountLinked} />
       </nav>
       <p className="rd-culture-note">
         <strong>Ceki adalah warisan budaya Bali.</strong> Platform ini untuk bermain sehat sambil belajar, tanpa taruhan atau hadiah uang.

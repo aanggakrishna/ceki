@@ -10,3 +10,7 @@ npm-debug.log*
 .DS_Store
 
 **/.ceki-data
+# Secrets are passed by compose at runtime; never bake them into image layers.
+.env
+.env.*
+!.env.example

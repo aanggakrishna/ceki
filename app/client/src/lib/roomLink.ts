@@ -1,3 +1,5 @@
+import { logoFile, nativeShare } from "./share";
+
 /** Query param for deep-link join, e.g. ?room=ABCD */
 export const ROOM_QUERY = "room";
 
@@ -61,18 +63,10 @@ export async function copyText(text: string): Promise<boolean> {
 export async function shareRoomLink(code: string, roomName?: string): Promise<"shared" | "copied" | "failed"> {
   const url = buildRoomShareUrl(code);
   const title = roomName ? `Ceki: ${roomName}` : "Main Ceki bareng";
-  const text = `Join room Ceki ${code}`;
-  try {
-    if (navigator.share) {
-      await navigator.share({ title, text, url });
-      return "shared";
-    }
-  } catch (e) {
-    // user cancelled share — still try copy if AbortError? treat cancel as ok share attempt
-    if (e instanceof DOMException && e.name === "AbortError") {
-      return "shared";
-    }
-  }
+  const text = `Ayo main Ceki Bali bareng! Masuk ke meja ${code}.`;
+  // Attach the Ceki logo so chats show it next to the invitation.
+  const outcome = await nativeShare({ title, text, url, file: await logoFile() });
+  if (outcome !== "unsupported") return "shared";
   const ok = await copyText(url);
   return ok ? "copied" : "failed";
 }

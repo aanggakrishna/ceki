@@ -1,7 +1,7 @@
 import { createClient } from "@supabase/supabase-js";
 import { config as loadDotEnv } from "dotenv";
 import { resolve } from "node:path";
-import type { FullGameState } from "@ceki/shared";
+import type { FullGameState, ReplayAction } from "@ceki/shared";
 
 // npm workspace scripts execute with app/server as their working directory.
 loadDotEnv({ path: resolve(process.cwd(), "../.env") });
@@ -26,11 +26,22 @@ export async function verifySupabaseAccessToken(token: unknown): Promise<string 
   return error ? null : data.user?.id ?? null;
 }
 
+/** Deal plus moves of the game in progress, for live spectating and the final replay. */
+export type ReplaySnapshot = { initial: FullGameState; actions: ReplayAction[]; startedAt: number };
+
 export type PersistedRoom = {
   code: string;
   state: FullGameState;
   rematchRoomCode?: string;
+  replay?: ReplaySnapshot | null;
 };
+
+/**
+ * The replay log rides along in the room's state JSON under this key, so it
+ * survives a server restart without another table or extra writes. The column
+ * is server-only (RLS revokes client access), like the hands it already holds.
+ */
+const REPLAY_KEY = "__replay";
 
 export type CatalogSnapshot = { names: Record<string, string>; revision: number };
 
@@ -147,7 +158,7 @@ export async function saveRoomSnapshot(room: PersistedRoom): Promise<void> {
     p_visibility: state.visibility,
     p_phase: state.phase,
     p_max_players: state.maxPlayers,
-    p_state: state,
+    p_state: room.replay ? { ...state, [REPLAY_KEY]: room.replay } : state,
     p_rematch_room_code: room.rematchRoomCode ?? null,
     p_members: members,
   });
@@ -175,8 +186,9 @@ export async function loadRoomSnapshots(): Promise<PersistedRoom[]> {
   if (error) throw new Error(`Supabase room restore failed: ${error.message}`);
 
   return (data ?? []).flatMap((row) => {
-    const state = row.state as FullGameState | null;
-    if (!state || !Array.isArray(state.players) || !state.phase) return [];
+    const stored = row.state as (FullGameState & { [REPLAY_KEY]?: ReplaySnapshot }) | null;
+    if (!stored || !Array.isArray(stored.players) || !stored.phase) return [];
+    const { [REPLAY_KEY]: replay, ...state } = stored;
     const reconnectedState: FullGameState = {
       ...state,
       players: state.players.map((player) => ({
@@ -184,10 +196,55 @@ export async function loadRoomSnapshots(): Promise<PersistedRoom[]> {
         connected: player.kind === "human" ? false : player.connected,
       })),
     };
+    const validReplay = replay && replay.initial && Array.isArray(replay.actions) && Number.isFinite(replay.startedAt) ? replay : null;
     return [{
       code: row.code,
       state: reconnectedState,
       rematchRoomCode: row.rematch_room_code ?? undefined,
+      replay: validReplay,
     }];
   });
+}
+
+export type ProfileAvatar = { avatarStyle: string | null; avatarSeed: string | null };
+const avatarCache = new Map<string, { value: ProfileAvatar; at: number }>();
+const AVATAR_CACHE_MS = 30_000;
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Avatar chosen in the player's profile, cached briefly so joins stay fast. */
+export async function fetchProfileAvatar(userId: string): Promise<ProfileAvatar | null> {
+  if (!supabaseAdmin || !UUID_PATTERN.test(userId)) return null;
+  const cached = avatarCache.get(userId);
+  if (cached && Date.now() - cached.at < AVATAR_CACHE_MS) return cached.value;
+  const { data, error } = await supabaseAdmin.from("profiles")
+    .select("avatar_style,avatar_seed").eq("id", userId).maybeSingle();
+  if (error || !data) return null;
+  const value = { avatarStyle: data.avatar_style ?? null, avatarSeed: data.avatar_seed ?? null };
+  avatarCache.set(userId, { value, at: Date.now() });
+  if (avatarCache.size > 2000) avatarCache.delete(avatarCache.keys().next().value as string);
+  return value;
+}
+
+export async function saveGameReplay(replay: {
+  roomCode: string;
+  roomName: string;
+  visibility: "public" | "quick";
+  playerNames: string[];
+  winnerName: string | null;
+  result: string | null;
+  startedAt: number;
+  data: unknown;
+}): Promise<void> {
+  if (!supabaseAdmin) return;
+  const { error } = await supabaseAdmin.from("game_replays").insert({
+    room_code: replay.roomCode,
+    room_name: replay.roomName,
+    visibility: replay.visibility,
+    player_names: replay.playerNames,
+    winner_name: replay.winnerName,
+    result: replay.result,
+    started_at: new Date(replay.startedAt).toISOString(),
+    data: replay.data,
+  });
+  if (error) throw new Error(`Supabase replay save failed (${replay.roomCode}): ${error.message}`);
 }

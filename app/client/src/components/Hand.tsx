@@ -65,6 +65,8 @@ interface Props {
   cards: CardInstance[];
   playerId?: string;
   playerName?: string;
+  avatarStyle?: string | null;
+  avatarSeed?: string | null;
   selectedId: string | null;
   onSelect: (id: string | null) => void;
   /** Called when local reorder happens (parent DnD may also call) */
@@ -83,6 +85,8 @@ export function Hand({
   cards,
   playerId,
   playerName = "Anda",
+  avatarStyle,
+  avatarSeed,
   selectedId,
   onSelect,
   handRef,
@@ -106,7 +110,7 @@ export function Hand({
         <div className="hand-toolbar">
           <h3>{cards.length} kartu</h3>
           {playerId && <span className="hand-player-identity" data-reaction-avatar={playerId}>
-            <PlayerAvatar name={playerName} avatar_style="lorelei-neutral" avatar_seed={playerId} className="hand-player-avatar" />
+            <PlayerAvatar name={playerName} avatar_style={avatarStyle ?? "lorelei-neutral"} avatar_seed={avatarSeed || playerId} className="hand-player-avatar" />
             <span>{playerName}</span>
           </span>}
           {selected && <strong className="hand-name" aria-live="polite">{baliName(selected.cardId)}</strong>}

@@ -41,6 +41,12 @@ export async function createPlayerAvatar(styleName: string | null | undefined, s
   return dataUri;
 }
 
+/** Avatar props for a table seat: the profile avatar when known, else a stable face from the seat id. */
+export function seatAvatar(player: { id: string; avatarStyle?: string | null; avatarSeed?: string | null } | null | undefined): PlayerAvatarOptions {
+  if (player?.avatarStyle) return { avatar_style: player.avatarStyle, avatar_seed: player.avatarSeed || player.id };
+  return { avatar_style: "lorelei-neutral", avatar_seed: player?.id ?? "ceki-player" };
+}
+
 export function randomAvatarSeed() {
   return `ceki-${Math.random().toString(36).slice(2, 10)}`;
 }

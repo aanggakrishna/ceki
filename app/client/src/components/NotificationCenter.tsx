@@ -3,6 +3,8 @@ import type { ReactNode } from "react";
 import { supabase } from "../lib/supabase";
 import { BellIcon, CheckIcon, ChecksIcon, HandshakeIcon, UserPlusIcon, UsersThreeIcon, XIcon } from "@phosphor-icons/react";
 import { RdHeader } from "./redesign/Decor";
+import { isInviteExpired } from "../lib/invites";
+import { onServiceWorkerMessage } from "../lib/push";
 
 type Notice = { id: string; kind: string; title: string; body: string; payload: Record<string, unknown>; created_at: string; read_at: string | null; unread_count: number };
 type GameInvite = { invite_id: string; room_code: string };
@@ -47,6 +49,14 @@ export function NotificationCenter({ onClose, onUnreadCountChange, onJoinRoom }:
     setLoading(false);
   };
   useEffect(() => { void refresh(); }, []);
+  // Re-check every 15 seconds so invite buttons disappear once five minutes pass.
+  const [clock, setClock] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => setClock(Date.now()), 15_000);
+    return () => window.clearInterval(timer);
+  }, []);
+  // A push received while this screen is open adds the new item right away.
+  useEffect(() => onServiceWorkerMessage((message) => { if (message.type === "ceki-push") void refresh(); }), []);
 
   const markRead = async (item: Notice) => {
     if (item.read_at || !supabase) return;
@@ -101,12 +111,14 @@ export function NotificationCenter({ onClose, onUnreadCountChange, onJoinRoom }:
   const fresh = items.filter((item) => !item.read_at);
   const earlier = items.filter((item) => item.read_at);
   const renderItem = (item: Notice) => {
-    const actionable = !item.read_at && (item.kind === "friend_request" || item.kind === "game_invite");
+    const expired = item.kind === "game_invite" && isInviteExpired(item.created_at, clock);
+    const actionable = !item.read_at && !expired && (item.kind === "friend_request" || item.kind === "game_invite");
     return <article key={item.id} className={`rd-notice-card ${item.read_at ? "is-read" : "is-unread"}`} onClick={actionable ? undefined : () => void markRead(item)}>
       <span className="rd-icon-circle">{KIND_ICONS[item.kind] ?? <BellIcon size={20} aria-hidden="true" />}</span>
       <div className="rd-notice-body">
         <div className="rd-notice-title"><strong>{item.title}</strong><time dateTime={item.created_at} title={new Date(item.created_at).toLocaleString("id-ID", { dateStyle: "full", timeStyle: "short" })}>{relativeTime(item.created_at)}</time></div>
         <p>{item.body}</p>
+        {expired && !item.read_at && <small className="rd-notice-expired">Undangan sudah lewat 5 menit dan tidak berlaku lagi.</small>}
         {actionable && <div className="rd-notice-actions">
           <button type="button" className="rd-btn rd-btn-primary rd-btn-sm" disabled={busyId !== null} onClick={() => void answer(item, true)}><CheckIcon size={15} aria-hidden="true" />{item.kind === "game_invite" ? "Gabung" : "Terima"}</button>
           <button type="button" className="rd-btn rd-btn-outline rd-btn-sm" disabled={busyId !== null} onClick={() => void answer(item, false)}><XIcon size={15} aria-hidden="true" />Tolak</button>
