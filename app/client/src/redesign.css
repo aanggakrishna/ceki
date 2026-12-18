@@ -661,3 +661,111 @@ html:has(.rd-scope), body:has(.rd-scope) { overflow-x: clip; overscroll-behavior
 }
 .rd-catalog .rd-group-scroll.is-friends .card { width: 20px; }
 @media (min-width: 900px) { .rd-page.rd-catalog { height: calc(100dvh - 64px); } }
+
+/* ── Season points on the profile ──────────────────────────── */
+.rd-points-pill {
+  display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 8px; padding: 6px 12px;
+  border: 1px solid var(--rd-line-strong); border-radius: 12px; background: rgba(8, 40, 24, 0.7); color: var(--rd-gold-soft);
+}
+.rd-points-pill strong { font: 700 1.05rem var(--rd-numeric); letter-spacing: 0.02em; color: var(--rd-cream); }
+.rd-points-pill small { flex-basis: 100%; color: var(--rd-muted); font-size: 0.72rem; }
+
+/* ── Ranking period: start, end, time left ─────────────────── */
+.rd-period-banner {
+  display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 4px 10px; margin: 4px 0 10px; padding: 10px 12px;
+  border: 1px solid var(--rd-line); border-radius: 12px; background: var(--rd-panel-flat); color: var(--rd-gold);
+}
+.rd-period-banner div { display: grid; gap: 2px; min-width: 0; }
+.rd-period-banner strong { color: var(--rd-cream); font: 600 0.92rem var(--rd-serif); }
+.rd-period-banner small { color: var(--rd-muted); font-size: 0.76rem; line-height: 1.4; }
+.rd-period-left {
+  grid-column: 2; justify-self: start; display: inline-flex; align-items: center; gap: 4px; padding: 2px 9px;
+  border-radius: 999px; background: rgba(226, 194, 124, 0.14); color: var(--rd-gold-soft); font-size: 0.74rem; font-weight: 600;
+}
+
+/* ── Expired invites ───────────────────────────────────────── */
+.rd-notice-expired { display: block; margin-top: 4px; color: var(--rd-muted); font-size: 0.76rem; font-style: italic; }
+
+/* ── Permission settings ───────────────────────────────────── */
+.rd-permission-item .rd-list-text small { white-space: normal; }
+.rd-permission-state { align-self: flex-start; margin-top: 3px; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--rd-line); color: var(--rd-muted); font-size: 0.7rem; font-weight: 700; }
+.rd-permission-state.is-granted { border-color: rgba(79, 209, 120, 0.55); color: var(--rd-online); }
+.rd-permission-state.is-denied { border-color: rgba(240, 160, 144, 0.55); color: var(--rd-danger); }
+
+/* ── Avatar picker ─────────────────────────────────────────── */
+.rd-avatar-picker { display: flex; flex-direction: column; gap: 10px; width: min(480px, 100%); max-height: calc(100dvh - 32px); overflow: auto; box-sizing: border-box; }
+.rd-avatar-picker h2 { margin: 0; }
+.rd-avatar-preview { display: flex; justify-content: center; padding: 4px 0; }
+.rd-avatar-preview .rd-avatar-preview-img.player-avatar { width: 104px; height: 104px; border: 2px solid var(--rd-gold); background: #e9d6a6; }
+.rd-avatar-styles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.rd-avatar-seeds { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; }
+.rd-avatar-styles button, .rd-avatar-seeds button {
+  display: flex; min-width: 0; flex-direction: column; align-items: center; gap: 6px; padding: 8px 4px;
+  border: 1px solid var(--rd-line); border-radius: 12px; background: rgba(8, 40, 24, 0.55); color: var(--rd-muted);
+  box-shadow: none; font: 600 0.72rem var(--rd-sans); cursor: pointer;
+}
+.rd-avatar-seeds button { padding: 5px; }
+.rd-avatar-styles button.is-active, .rd-avatar-seeds button.is-active { border-color: var(--rd-gold); background: rgba(226, 194, 124, 0.16); color: var(--rd-gold-soft); box-shadow: 0 0 0 1px var(--rd-gold) inset; }
+.rd-avatar-choice.player-avatar { width: 48px; height: 48px; border: 1px solid var(--rd-line-strong); background: #e9d6a6; }
+.rd-avatar-seeds .rd-avatar-choice.player-avatar { width: 100%; height: auto; aspect-ratio: 1; max-width: 52px; }
+@media (max-width: 380px) {
+  .rd-avatar-styles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .rd-avatar-seeds { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+/* ── Share sheet ───────────────────────────────────────────── */
+.rd-share-sheet { display: flex; flex-direction: column; gap: 10px; width: min(440px, 100%); max-height: calc(100dvh - 32px); overflow: auto; box-sizing: border-box; }
+.rd-share-sheet h2 { margin: 0; }
+.rd-share-preview { display: grid; place-items: center; aspect-ratio: 1; width: min(260px, 70vw); margin: 0 auto; border: 1px solid var(--rd-line); border-radius: 14px; overflow: hidden; background: var(--rd-panel-flat); color: var(--rd-muted); font-size: 0.85rem; }
+.rd-share-preview img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.rd-share-apps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.rd-share-app {
+  display: grid; place-items: center; min-height: 40px; padding: 4px; border-radius: 10px; color: #fff;
+  font: 700 0.78rem var(--rd-sans); text-decoration: none; text-align: center;
+}
+.rd-share-app.is-whatsapp { background: #1fa855; }
+.rd-share-app.is-facebook { background: #1877f2; }
+.rd-share-app.is-x { background: #111; border: 1px solid #444; }
+.rd-share-app.is-telegram { background: #229ed9; }
+
+/* ── Public replays ────────────────────────────────────────── */
+.rd-replay-item .rd-room-info small { display: block; }
+.rd-replay-status { display: grid; gap: 3px; text-align: center; }
+.rd-replay-status strong { color: var(--rd-cream); font: 600 1rem var(--rd-serif); }
+.rd-replay-status small, .rd-replay-step { color: var(--rd-muted); font-size: 0.78rem; }
+.rd-replay-result { display: flex; align-items: center; gap: 10px; color: var(--rd-gold); }
+.rd-replay-result div { display: grid; flex: 1; gap: 2px; }
+.rd-replay-result strong { color: var(--rd-cream); font-family: var(--rd-serif); }
+.rd-replay-result small { color: var(--rd-muted); }
+.rd-replay-result .card { width: 34px; }
+.rd-replay-seats { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.rd-replay-seat { display: grid; gap: 6px; padding: 10px; border: 1px solid var(--rd-line); border-radius: 12px; background: var(--rd-panel-flat); }
+.rd-replay-seat.is-turn { border-color: var(--rd-line-strong); }
+.rd-replay-seat.is-actor { box-shadow: 0 0 0 1px var(--rd-gold) inset; }
+.rd-replay-seat.is-winner { border-color: var(--rd-gold); background: rgba(226, 194, 124, 0.12); }
+.rd-replay-seat-head { display: flex; align-items: center; gap: 8px; color: var(--rd-gold); }
+.rd-replay-seat-head strong { color: var(--rd-cream); font: 600 0.95rem var(--rd-serif); }
+.rd-replay-seat-head .rd-pill { padding: 1px 8px; font-size: 0.7rem; }
+.rd-replay-seat-head .rd-pill.is-gold { border-color: var(--rd-gold); color: var(--rd-gold); }
+.rd-replay-hand, .rd-replay-pile { display: flex; flex-wrap: wrap; align-items: center; gap: 3px; }
+.rd-replay-hand .card { width: clamp(22px, 7.2vw, 34px); }
+.rd-replay-pile { opacity: 0.85; }
+.rd-replay-pile small { margin-right: 4px; color: var(--rd-muted); font-size: 0.7rem; }
+.rd-replay-pile .card { width: 20px; }
+.rd-replay-controls {
+  position: sticky; bottom: calc(var(--rd-nav-h) + 8px + env(safe-area-inset-bottom)); z-index: 2; display: grid; gap: 8px; padding: 10px 12px;
+  border: 1px solid var(--rd-line-strong); border-radius: 14px; background: rgba(8, 40, 24, 0.95); box-shadow: var(--rd-shadow);
+}
+.rd-replay-controls input[type="range"] { width: 100%; accent-color: var(--rd-gold); }
+.rd-replay-buttons { display: flex; align-items: center; justify-content: center; gap: 8px; }
+.rd-replay-buttons .rd-btn-primary { min-width: 120px; }
+@media (min-width: 900px) { .rd-replay-controls { bottom: 12px; } }
+
+/* ── Live spectating ───────────────────────────────────────── */
+.rd-live-badge {
+  display: inline-flex; align-items: center; justify-self: center; gap: 5px; padding: 2px 9px; border-radius: 999px;
+  background: rgba(224, 72, 72, 0.18); border: 1px solid rgba(240, 110, 110, 0.6); color: #ffb3a8; font: 700 0.7rem var(--rd-sans); letter-spacing: 0.06em;
+}
+.rd-live-badge i { width: 7px; height: 7px; border-radius: 50%; background: #ff5b4f; animation: rd-blink 1.4s steps(2, start) infinite; }
+.rd-live-badge.is-done { background: rgba(226, 194, 124, 0.14); border-color: var(--rd-line-strong); color: var(--rd-gold-soft); }
+@media (prefers-reduced-motion: reduce) { .rd-live-badge i { animation: none; } }

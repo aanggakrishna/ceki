@@ -6,7 +6,12 @@ import { AVATAR_STYLES, randomAvatarSeed, type AvatarStyleId } from "../lib/avat
 import { PlayerAvatar } from "./PlayerAvatar";
 import { AccountAccess } from "./AccountAccess";
 import { RdHeader } from "./redesign/Decor";
-import { CaretRightIcon, CheckIcon, ClockCounterClockwiseIcon, CopyIcon, DiceFiveIcon, EqualsIcon, FireIcon, GearSixIcon, GiftIcon, LockSimpleIcon, MapPinIcon, MedalIcon, ShareNetworkIcon, SignOutIcon, TrophyIcon, UserIcon, XIcon } from "@phosphor-icons/react";
+import { PermissionSettings } from "./PermissionSettings";
+import { AVATAR_CHANGED_EVENT } from "../hooks/useMyAvatar";
+import { ShareSheet } from "./ShareSheet";
+import { SITE_URL, logoFile, nativeShare, type ShareStatus } from "../lib/share";
+import { formatBaliDate, lastDayOf, seasonBounds, seasonName, timeLeftLabel } from "../lib/season";
+import { CaretRightIcon, CheckIcon, ClockCounterClockwiseIcon, CoinsIcon, CopyIcon, DiceFiveIcon, EqualsIcon, FireIcon, GearSixIcon, GiftIcon, LockSimpleIcon, MapPinIcon, MedalIcon, ShareNetworkIcon, SignOutIcon, TrophyIcon, UserIcon, XIcon } from "@phosphor-icons/react";
 
 type GameOutcome = "Ngandang" | "Ngambah" | "Kalah" | "Nyapih";
 type GameHistoryRow = {
@@ -20,6 +25,9 @@ type GameHistoryRow = {
 };
 type GameStats = { total: number; wins: number; losses: number; nyapih: number; ngandang: number; ngambah: number; online: number; offline: number };
 type DailyRewards = { points: number; current_streak: number; best_streak: number; last_claim_day: string | null; claimed_today: boolean };
+function toDailyRewards(row: DailyRewards): DailyRewards {
+  return { points: Number(row.points), current_streak: Number(row.current_streak), best_streak: Number(row.best_streak), last_claim_day: row.last_claim_day, claimed_today: row.claimed_today };
+}
 type DailyChallenge = { challenge_code: string; title: string; description: string; target: number; progress: number; reward: number; completed: boolean; claimed: boolean };
 const BALI_REGIONS = ["Denpasar", "Badung", "Gianyar", "Tabanan", "Bangli", "Klungkung", "Karangasem", "Buleleng", "Jembrana"];
 type ProfileTab = "history" | "rewards" | "badges" | "settings";
@@ -53,6 +61,18 @@ export function ProfilePage({ onClose, onNameChange }: { onClose: () => void; on
   const [locationShared, setLocationShared] = useState(false);
   const [locationSaving, setLocationSaving] = useState(false);
   const [activeTab, setActiveTab] = useState<ProfileTab>("history");
+  const [shareOpen, setShareOpen] = useState(false);
+  const shareStatus = useMemo<ShareStatus>(() => {
+    const url = new URL(SITE_URL);
+    if (playerCode) url.searchParams.set("profile", playerCode);
+    return {
+      eyebrow: `${playerName || "Pemain"} · ${seasonName()}`,
+      headline: `${stats.wins} kemenangan di Ceki Bali`,
+      facts: [`${stats.total} main`, `${dailyRewards.points.toLocaleString("id-ID")} poin`, `Streak ${dailyRewards.current_streak} hari`],
+      text: `Aku sudah ${stats.wins} kali menang dari ${stats.total} pertandingan Ceki Bali dan punya ${dailyRewards.points.toLocaleString("id-ID")} poin musim ini. Ayo main bareng!`,
+      url: url.toString(),
+    };
+  }, [playerCode, playerName, stats.wins, stats.total, dailyRewards.points, dailyRewards.current_streak]);
 
   useEffect(() => {
     const previousTitle = document.title;
@@ -143,8 +163,7 @@ export function ProfilePage({ onClose, onNameChange }: { onClose: () => void; on
       if (!challengeData.error) setChallenges((challengeData.data ?? []) as DailyChallenge[]);
       else if (challengeData.error.code === "PGRST202" || challengeData.error.code === "42883") setProfileNotice("Tantangan dan lokasi sekitar tersedia setelah migrasi 0006_notifications_location_challenges.sql diterapkan.");
       if (!rewardData.error && rewardData.data?.[0]) {
-        const row = rewardData.data[0] as DailyRewards;
-        setDailyRewards({ points: Number(row.points), current_streak: Number(row.current_streak), best_streak: Number(row.best_streak), last_claim_day: row.last_claim_day, claimed_today: row.claimed_today });
+        setDailyRewards(toDailyRewards(rewardData.data[0] as DailyRewards));
       } else if (rewardData.error && (rewardData.error.code === "PGRST202" || rewardData.error.code === "42883")) {
         setProfileNotice("Poin harian belum aktif. Terapkan migrasi 0005_rewards_and_avatars.sql di Supabase.");
       }
@@ -206,8 +225,8 @@ export function ProfilePage({ onClose, onNameChange }: { onClose: () => void; on
     url.searchParams.set("profile", playerCode);
     const shareData = { title: `${playerName} · Profil Ceki Bali`, text: `Lihat profil ${playerName} di komunitas Ceki Bali dan ajak berteman.`, url: url.toString() };
     try {
-      if (navigator.share) await navigator.share(shareData);
-      else { await navigator.clipboard.writeText(shareData.url); setProfileNotice("Link profil disalin. Siapa pun yang membukanya akan langsung melihat profilmu."); }
+      const outcome = await nativeShare({ ...shareData, file: await logoFile() });
+      if (outcome === "unsupported") { await navigator.clipboard.writeText(shareData.url); setProfileNotice("Link profil disalin. Siapa pun yang membukanya akan langsung melihat profilmu."); }
     } catch (shareError) {
       if (shareError instanceof Error && shareError.name === "AbortError") return;
       try { await navigator.clipboard.writeText(shareData.url); setProfileNotice("Link profil disalin ke clipboard."); }
@@ -224,6 +243,7 @@ export function ProfilePage({ onClose, onNameChange }: { onClose: () => void; on
     setAvatarStyle(style);
     setAvatarSeed(seed);
     setAvatarPickerOpen(false);
+    window.dispatchEvent(new CustomEvent(AVATAR_CHANGED_EVENT, { detail: { style, seed } }));
     setProfileNotice("Avatar berhasil diperbarui.");
   };
 
@@ -236,10 +256,7 @@ export function ProfilePage({ onClose, onNameChange }: { onClose: () => void; on
     if (claimError) { setProfileNotice(claimError.message); return; }
     const result = data?.[0];
     const { data: latest } = await supabase.rpc("get_my_daily_rewards");
-    if (latest?.[0]) {
-      const row = latest[0] as DailyRewards;
-      setDailyRewards({ points: Number(row.points), current_streak: Number(row.current_streak), best_streak: Number(row.best_streak), last_claim_day: row.last_claim_day, claimed_today: row.claimed_today });
-    }
+    if (latest?.[0]) setDailyRewards(toDailyRewards(latest[0] as DailyRewards));
     setProfileNotice(result?.claimed ? `Check-in berhasil. +${result.points_awarded} poin, streak ${result.current_streak} hari.` : "Poin hari ini sudah diambil.");
   };
 
@@ -330,8 +347,16 @@ export function ProfilePage({ onClose, onNameChange }: { onClose: () => void; on
           </button>
           <button type="button" className="rd-icon-square" onClick={() => void sharePlayerProfile()} disabled={!playerCode} aria-label="Bagikan profil" title="Bagikan profil" data-tooltip="Bagikan profil"><ShareNetworkIcon size={19} aria-hidden="true" /></button>
         </div>
+        {!isGuest && <div className="rd-points-pill" aria-label={`${dailyRewards.points} poin musim ini`}>
+          <CoinsIcon size={17} weight="fill" aria-hidden="true" />
+          <strong>{dailyRewards.points.toLocaleString("id-ID")} poin</strong>
+          <small>{seasonName()} · hangus {formatBaliDate(lastDayOf(seasonBounds().end))}</small>
+        </div>}
       </div>
     </section>
+    {!isGuest && <button type="button" className="rd-btn rd-btn-outline rd-btn-block" onClick={() => setShareOpen(true)} disabled={loading}>
+      <ShareNetworkIcon size={18} aria-hidden="true" />Bagikan status ke medsos
+    </button>}
 
     {isGuest && <section className="rd-card rd-guest-card">
       <strong>Daftar / Masuk dulu</strong>
@@ -343,7 +368,7 @@ export function ProfilePage({ onClose, onNameChange }: { onClose: () => void; on
       <div><strong>{stats.total}</strong><span>Dimainkan</span></div>
       <div><strong>{stats.wins}</strong><span>Menang</span></div>
       <div><strong>{stats.losses}</strong><span>Kalah</span></div>
-      <div><strong>{dailyRewards.current_streak}</strong><span>Streak</span></div>
+      <div><strong>{dailyRewards.points.toLocaleString("id-ID")}</strong><span>Poin</span></div>
     </section>
 
     {activeTab !== "settings" && <nav className="rd-seg" role="tablist" aria-label="Bagian profil">
@@ -395,6 +420,7 @@ export function ProfilePage({ onClose, onNameChange }: { onClose: () => void; on
           <div className="rd-reward-points"><strong>{dailyRewards.points.toLocaleString("id-ID")}</strong><span>poin</span></div>
         </div>
         <p className="rd-hint">Login setiap hari untuk menerima poin. Bonus streak bertambah setiap 3 hari, lebih besar setiap 7 hari. Rekor streak {dailyRewards.best_streak} hari.</p>
+        <p className="rd-hint"><strong>{seasonName()}</strong> ({formatBaliDate(seasonBounds().start, false)} – {formatBaliDate(lastDayOf(seasonBounds().end))}). Poin hangus setiap 3 bulan saat musim berakhir, {timeLeftLabel(seasonBounds().end)}. Poin musim ini menentukan Peringkat 3 Bulanan.</p>
         <button type="button" className="rd-btn rd-btn-primary rd-btn-block" onClick={() => void claimDaily()} disabled={claimingDaily || dailyRewards.claimed_today || loading || isGuest}>
           <GiftIcon size={18} aria-hidden="true" />{claimingDaily ? "Mengambil poin…" : dailyRewards.claimed_today ? "Hadiah hari ini sudah masuk" : "Ambil hadiah +10 poin"}
         </button>
@@ -447,9 +473,11 @@ export function ProfilePage({ onClose, onNameChange }: { onClose: () => void; on
           ? <button type="button" className="rd-btn rd-btn-outline rd-btn-block" disabled={locationSaving || isGuest} onClick={() => void shareNearbyLocation()}><MapPinIcon size={18} aria-hidden="true" />{locationSaving ? "Meminta izin…" : "Aktifkan area sekitar"}</button>
           : <button type="button" className="rd-btn rd-btn-outline rd-btn-block" disabled={locationSaving} onClick={() => void removeNearbyLocation()}><MapPinIcon size={18} aria-hidden="true" />Hapus lokasi sekitar</button>}
       </section>
+      <PermissionSettings disabled={Boolean(isGuest)} onNotice={setProfileNotice} />
       {!isGuest && <button type="button" className="rd-btn rd-btn-danger rd-btn-block" onClick={() => void signOut()} disabled={signingOut}><SignOutIcon size={18} aria-hidden="true" />{signingOut ? "Keluar…" : "Keluar akun"}</button>}
     </>}
     </div>
+    {shareOpen && <ShareSheet title="Bagikan status" status={shareStatus} onClose={() => setShareOpen(false)} />}
     {avatarPickerOpen && <AvatarPicker initialStyle={avatarStyle} initialSeed={avatarSeed} saving={savingAvatar} onClose={() => setAvatarPickerOpen(false)} onSave={(style, seed) => void saveAvatar(style, seed)} />}
   </main>;
 }
@@ -459,16 +487,26 @@ function AvatarPicker({ initialStyle, initialSeed, saving, onClose, onSave }: {
 }) {
   const [style, setStyle] = useState<AvatarStyleId>(initialStyle);
   const [seed, setSeed] = useState(initialSeed);
+  // Six characters of the chosen style, so the player picks a face instead of guessing seeds.
+  const [choices, setChoices] = useState<string[]>(() => [initialSeed, ...Array.from({ length: 5 }, randomAvatarSeed)]);
   return <div className="community-modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
-    <section className="community-player-modal avatar-picker" role="dialog" aria-modal="true" aria-labelledby="avatar-picker-title">
+    <section className="community-player-modal rd-avatar-picker" role="dialog" aria-modal="true" aria-labelledby="avatar-picker-title">
       <button className="community-modal-close" type="button" onClick={onClose} aria-label="Tutup" title="Tutup" data-tooltip="Tutup"><XIcon size={20} aria-hidden="true" /></button>
-      <span className="home-eyebrow">AVATAR PEMAIN</span><h2 id="avatar-picker-title">Pilih gaya avatar</h2>
-      <div className="avatar-picker-preview"><PlayerAvatar name="Pratinjau" avatar_style={style} avatar_seed={seed} /></div>
-      <div className="avatar-style-grid">{AVATAR_STYLES.map((item) => <button type="button" key={item.id} className={style === item.id ? "active" : ""} onClick={() => setStyle(item.id)}>
-        <PlayerAvatar name={item.label} avatar_style={item.id} avatar_seed={seed} /><span>{item.label}</span>
+      <span className="home-eyebrow">AVATAR PEMAIN</span><h2 id="avatar-picker-title">Pilih avatar</h2>
+      <div className="rd-avatar-preview"><PlayerAvatar name="Pratinjau" avatar_style={style} avatar_seed={seed} className="rd-avatar-preview-img" /></div>
+      <span className="rd-label">Gaya</span>
+      <div className="rd-avatar-styles" role="radiogroup" aria-label="Gaya avatar">{AVATAR_STYLES.map((item) => <button type="button" role="radio" aria-checked={style === item.id} key={item.id} className={style === item.id ? "is-active" : ""} onClick={() => setStyle(item.id)}>
+        <PlayerAvatar name={item.label} avatar_style={item.id} avatar_seed={seed} className="rd-avatar-choice" /><span>{item.label}</span>
       </button>)}</div>
-      <button type="button" className="secondary avatar-randomize" onClick={() => setSeed(randomAvatarSeed())}><DiceFiveIcon size={18} aria-hidden="true" />Acak karakter</button>
-      <div className="community-modal-actions"><button type="button" className="secondary" onClick={onClose}>Batal</button><button type="button" onClick={() => onSave(style, seed)} disabled={saving}>{saving ? "Menyimpan…" : "Simpan avatar"}</button></div>
+      <span className="rd-label">Karakter</span>
+      <div className="rd-avatar-seeds" role="radiogroup" aria-label="Karakter avatar">{choices.map((choice) => <button type="button" role="radio" aria-checked={seed === choice} key={choice} className={seed === choice ? "is-active" : ""} onClick={() => setSeed(choice)} aria-label="Pilih karakter ini">
+        <PlayerAvatar name="Karakter" avatar_style={style} avatar_seed={choice} className="rd-avatar-choice" />
+      </button>)}</div>
+      <button type="button" className="rd-btn rd-btn-outline rd-btn-block" onClick={() => { const next = Array.from({ length: 6 }, randomAvatarSeed); setChoices(next); setSeed(next[0]!); }}><DiceFiveIcon size={18} aria-hidden="true" />Acak karakter lain</button>
+      <div className="rd-share-row">
+        <button type="button" className="rd-btn rd-btn-outline" onClick={onClose}>Batal</button>
+        <button type="button" className="rd-btn rd-btn-primary" onClick={() => onSave(style, seed)} disabled={saving}>{saving ? "Menyimpan…" : "Simpan avatar"}</button>
+      </div>
     </section>
   </div>;
 }

@@ -6,6 +6,14 @@ declare global {
     __CEKI_RUNTIME_CONFIG__?: {
       supabaseUrl?: string;
       supabasePublishableKey?: string;
+      firebase?: {
+        apiKey: string;
+        authDomain?: string;
+        projectId: string;
+        messagingSenderId: string;
+        appId: string;
+        vapidKey: string;
+      } | null;
     };
   }
 }

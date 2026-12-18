@@ -136,7 +136,7 @@ export function createLobbyState(opts: {
 
 export function addPlayer(
   state: FullGameState,
-  player: { id: string; name: string; kind?: PlayerKind }
+  player: { id: string; name: string; kind?: PlayerKind; avatarStyle?: string | null; avatarSeed?: string | null }
 ): ActionResult {
   const s = cloneState(state);
   if (s.phase !== "waiting") {
@@ -155,6 +155,7 @@ export function addPlayer(
     seat: s.players.length,
     hand: [],
     connected: true,
+    ...(player.avatarStyle ? { avatarStyle: player.avatarStyle, avatarSeed: player.avatarSeed ?? null } : {}),
   });
   s.discardPiles[player.id] = [];
   s.lastAction = `${player.name} joined`;
@@ -570,6 +571,8 @@ export function toPublicState(state: FullGameState): PublicGameState {
       handCount: p.hand.length,
       waitingType: getWaitingType(p.hand),
       connected: p.connected,
+      avatarStyle: p.avatarStyle ?? null,
+      avatarSeed: p.avatarSeed ?? null,
     })),
     currentSeat: state.currentSeat,
     stockCount: state.stock.length,

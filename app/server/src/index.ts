@@ -11,11 +11,15 @@ import {
   loadRoomSnapshots,
   saveRoomSnapshot,
   recordOnlineGameHistory,
+  fetchProfileAvatar,
+  saveGameReplay,
   supabaseAdmin,
   verifySupabaseAccessToken,
 } from "./supabase.js";
+import { firebaseWebConfig, startPushRelay } from "./push.js";
 import {
   addPlayer,
+  anonymizeReplay,
   applyAction,
   autoPlayIdleTurn,
   botChooseAction,
@@ -27,6 +31,8 @@ import {
   toPrivateView,
   toPublicState,
   type FullGameState,
+  type GameAction,
+  type ReplayAction,
   type PublicRoomInfo,
   type RoomVisibility,
   type TableActionKind,
@@ -64,6 +70,8 @@ interface Room {
   quickMatchTimer?: ReturnType<typeof setTimeout> | null;
   /** playerId -> pending seat release after an unexpected disconnect */
   disconnectTimers?: Map<string, ReturnType<typeof setTimeout>>;
+  /** Deal plus every move, kept in memory until the game ends. */
+  replay?: { initial: FullGameState; actions: ReplayAction[]; startedAt: number } | null;
 }
 
 const rooms = new Map<string, Room>();
@@ -92,6 +100,120 @@ function addHumanToLobby(room: Room, player: { id: string; name: string }) {
   const added = addPlayer(room.state, { ...player, kind: "human" });
   if (added.ok) room.state = added.state;
   return added;
+}
+
+/** Copy each human's profile avatar onto their seat, then resend the table if anything changed. */
+async function hydrateAvatars(io: Server, room: Room): Promise<void> {
+  const humans = room.state.players.filter((player) => player.kind === "human");
+  const avatars = await Promise.all(humans.map((player) => fetchProfileAvatar(player.id).catch(() => null)));
+  if (rooms.get(room.code) !== room) return;
+  let changed = false;
+  humans.forEach((player, index) => {
+    const avatar = avatars[index];
+    const seat = room.state.players.find((item) => item.id === player.id);
+    if (!avatar || !seat || (seat.avatarStyle === avatar.avatarStyle && seat.avatarSeed === avatar.avatarSeed)) return;
+    seat.avatarStyle = avatar.avatarStyle;
+    seat.avatarSeed = avatar.avatarSeed;
+    changed = true;
+  });
+  if (!changed) return;
+  queueRoomSnapshot(room);
+  emitRoom(io, room);
+}
+
+function beginReplay(room: Room): void {
+  room.replay = {
+    initial: structuredClone(room.state),
+    actions: [],
+    startedAt: room.state.dealStartedAt ?? Date.now(),
+  };
+  registerLiveGame(room);
+}
+
+function recordMove(room: Room, action: GameAction): void {
+  const replay = room.replay;
+  if (!replay || action.type === "DECLARE_WIN") return;
+  const at = Math.max(0, Date.now() - replay.startedAt);
+  if (action.type === "DRAW") replay.actions.push({ at, type: "DRAW", playerId: action.playerId, source: action.source, discardPlayerId: action.discardPlayerId });
+  else if (action.type === "DISCARD") replay.actions.push({ at, type: "DISCARD", playerId: action.playerId, instanceId: action.instanceId });
+  else replay.actions.push({ at, type: "REORDER_HAND", playerId: action.playerId, order: [...action.order] });
+}
+
+/** Only public tables and Ceki Kilat can be watched or replayed; private tables never are. */
+function spectateKind(state: FullGameState): "public" | "quick" | null {
+  return state.quickMatchStartedAt ? "quick" : state.visibility === "public" ? "public" : null;
+}
+
+/**
+ * Games that spectators can watch while they are played. Spectators only see
+ * moves older than SPECTATE_DELAY_MS, so watching cannot help a player at the table.
+ */
+type LiveGame = {
+  code: string;
+  roomName: string;
+  kind: "public" | "quick";
+  playerIds: Set<string>;
+  playerNames: string[];
+  startedAt: number;
+  initial: FullGameState;
+  /** Same array the room records into, so new moves show up without copying. */
+  actions: ReplayAction[];
+  endedAt: number | null;
+};
+/** One minute by default; never shorter than 10 seconds. */
+const SPECTATE_DELAY_MS = Math.max(10_000, Number(process.env.CEKI_SPECTATE_DELAY_MS) || 60_000);
+const liveGames = new Map<string, LiveGame>();
+
+function registerLiveGame(room: Room): void {
+  const kind = spectateKind(room.state);
+  if (!kind || !room.replay) return;
+  liveGames.set(room.code, {
+    code: room.code,
+    roomName: room.state.roomName || "Meja Ceki",
+    kind,
+    playerIds: new Set(room.state.players.filter((player) => player.kind === "human").map((player) => player.id)),
+    playerNames: room.state.players.map((player) => player.name),
+    startedAt: room.replay.startedAt,
+    initial: room.replay.initial,
+    actions: room.replay.actions,
+    endedAt: null,
+  });
+}
+
+/** Keep a finished game watchable until its delayed last move has been shown. */
+function finishLiveGame(code: string): void {
+  const live = liveGames.get(code);
+  if (!live || live.endedAt != null) return;
+  live.endedAt = Date.now();
+  setTimeout(() => { if (liveGames.get(code) === live) liveGames.delete(code); }, SPECTATE_DELAY_MS + 3 * 60_000);
+}
+
+/** Number of recorded moves that are already older than the spectator delay. */
+function visibleMoveCount(live: LiveGame, now: number): number {
+  const cutoff = now - live.startedAt - SPECTATE_DELAY_MS;
+  const index = live.actions.findIndex((action) => action.at > cutoff);
+  return index === -1 ? live.actions.length : index;
+}
+
+/** Public tables and Ceki Kilat are open to strangers, so their finished games become public replays. */
+function persistReplay(room: Room): void {
+  const replay = room.replay;
+  room.replay = null;
+  finishLiveGame(room.code);
+  const state = room.state;
+  if (!replay || state.phase !== "ended") return;
+  const visibility = spectateKind(state);
+  if (!visibility || !replay.actions.length) return;
+  void saveGameReplay({
+    roomCode: room.code,
+    roomName: state.roomName || "Meja Ceki",
+    visibility,
+    playerNames: state.players.map((player) => player.name),
+    winnerName: state.players.find((player) => player.id === state.winnerId)?.name ?? null,
+    result: state.result ?? null,
+    startedAt: replay.startedAt,
+    data: anonymizeReplay(replay.initial, replay.actions),
+  }).catch((error: unknown) => console.error("Replay gagal disimpan:", error));
 }
 
 function clearBotTimer(room: Room): void {
@@ -133,6 +255,7 @@ function scheduleBot(io: Server, room: Room): void {
       console.warn(`[room ${room.code}] bot ${bot.id} failed:`, result.error);
       return;
     }
+    recordMove(room, action);
     room.state = result.state;
     afterGameMutation(io, room);
   }, delay);
@@ -196,6 +319,7 @@ function startQuickMatch(io: Server, room: Room): void {
   const started = startGame(room.state);
   if (!started.ok) return;
   room.state = started.state;
+  beginReplay(room);
   count("online", room.state.players.filter((p) => p.kind === "human").map((p) => p.id));
   afterGameMutation(io, room);
   broadcastLobby(io);
@@ -309,6 +433,13 @@ function onTurnTimeout(io: Server, room: Room): void {
     console.warn(`[room ${room.code}] auto-play failed:`, result.error);
     return;
   }
+  // Auto-play is a stock draw (if still choosing) followed by the discard it picked.
+  const actor = state.players[state.currentSeat];
+  if (actor) {
+    if (state.phase === "turn_choose_source") recordMove(room, { type: "DRAW", source: "stock", playerId: actor.id });
+    const thrown = result.state.phase !== "ended" ? result.state.discardPiles[actor.id]?.at(-1) : undefined;
+    if (thrown) recordMove(room, { type: "DISCARD", instanceId: thrown.instanceId, playerId: actor.id });
+  }
   room.state = result.state;
   queueRoomSnapshot(room);
   emitRoom(io, room);
@@ -332,6 +463,7 @@ function afterGameMutation(io: Server, room: Room): void {
 function recordFinishedRoom(room: Room): void {
   if (room.resultRecorded || room.state.phase !== "ended") return;
   room.resultRecorded = true;
+  persistReplay(room);
   count("finished");
   void recordOnlineGameHistory(room.code, room.state).catch((error: unknown) => {
     console.error("Riwayat pertandingan online gagal disimpan:", error);
@@ -409,7 +541,7 @@ app.get("/api/runtime-config", (_req, res) => {
     || process.env.VITE_SUPABASE_ANON_KEY?.trim()
     || "";
   res.setHeader("Cache-Control", "no-store");
-  res.json({ supabaseUrl, supabasePublishableKey });
+  res.json({ supabaseUrl, supabasePublishableKey, firebase: firebaseWebConfig() });
 });
 function escapeHtml(value: string): string {
   return value.replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]!);
@@ -545,6 +677,57 @@ io.on("connection", (socket) => {
     ack?.({ ok: true, delivered: Boolean(sockets?.size) });
   });
 
+  /** Public and Ceki Kilat games in progress. Players are never offered their own table. */
+  socket.on("spectate:list", (_payload: unknown, ack?: (r: unknown) => void) => {
+    const userId = socket.data.userId as string | undefined;
+    const now = Date.now();
+    const games = [...liveGames.values()]
+      .filter((live) => !(userId && live.playerIds.has(userId)))
+      .filter((live) => live.endedAt == null || visibleMoveCount(live, now) < live.actions.length)
+      .sort((a, b) => b.startedAt - a.startedAt)
+      .slice(0, 40)
+      .map((live) => ({
+        code: live.code,
+        roomName: live.roomName,
+        kind: live.kind,
+        playerNames: live.playerNames,
+        startedAt: live.startedAt,
+        watchableAt: live.startedAt + SPECTATE_DELAY_MS,
+      }));
+    ack?.({ ok: true, serverNow: now, delayMs: SPECTATE_DELAY_MS, games });
+  });
+
+  /**
+   * Delayed moves of a live game. `from` is how many moves the viewer already
+   * has; the deal is only sent with the first request.
+   */
+  socket.on("spectate:watch", (payload: { code?: unknown; from?: unknown }, ack?: (r: unknown) => void) => {
+    const code = typeof payload?.code === "string" ? payload.code.toUpperCase().trim().slice(0, 8) : "";
+    const live = liveGames.get(code);
+    if (!live) return ack?.({ ok: false, error: "Permainan ini tidak bisa ditonton lagi." });
+    const userId = socket.data.userId as string | undefined;
+    if (userId && live.playerIds.has(userId)) return ack?.({ ok: false, error: "Kamu sedang bermain di meja ini." });
+    const now = Date.now();
+    if (now < live.startedAt + SPECTATE_DELAY_MS) {
+      return ack?.({ ok: false, error: "Permainan bisa ditonton 1 menit setelah dimulai.", watchableAt: live.startedAt + SPECTATE_DELAY_MS, serverNow: now });
+    }
+    const visible = visibleMoveCount(live, now);
+    const from = Math.min(visible, Math.max(0, Math.floor(Number(payload?.from) || 0)));
+    const data = anonymizeReplay(live.initial, live.actions.slice(0, visible));
+    ack?.({
+      ok: true,
+      serverNow: now,
+      delayMs: SPECTATE_DELAY_MS,
+      roomName: live.roomName,
+      kind: live.kind,
+      playerNames: live.playerNames,
+      initial: from === 0 ? data.initial : undefined,
+      actions: data.actions.slice(from),
+      total: visible,
+      finished: live.endedAt != null && visible >= live.actions.length,
+    });
+  });
+
   socket.on("lobby:list", (ack?: (r: unknown) => void) => {
     const roomsList = listPublicRooms();
     ack?.({ ok: true, rooms: roomsList });
@@ -581,6 +764,7 @@ io.on("connection", (socket) => {
     ack?.({ ok: true, code: room.code, playerId, public: toPublicState(room.state), private: toPrivateView(room.state, playerId) });
     emitRoom(io, room);
     broadcastLobby(io);
+    void hydrateAvatars(io, room);
   });
 
   socket.emit("cards:updated", catalog());
@@ -653,6 +837,7 @@ io.on("connection", (socket) => {
     ack?.({ ok: true, code: nextRoom.code, playerId });
     emitRoom(io, nextRoom);
     broadcastLobby(io);
+    void hydrateAvatars(io, nextRoom);
   });
 
   socket.on("room:rematch:accept", (payload: { code: string }, ack?: (r: unknown) => void) => {
@@ -680,6 +865,7 @@ io.on("connection", (socket) => {
     ack?.({ ok: true, code, playerId });
     emitRoom(io, nextRoom);
     broadcastLobby(io);
+    void hydrateAvatars(io, nextRoom);
   });
   socket.on(
     "room:create",
@@ -733,6 +919,7 @@ io.on("connection", (socket) => {
       });
       emitRoom(io, room);
       broadcastLobby(io);
+      void hydrateAvatars(io, room);
     }
   );
 
@@ -773,6 +960,7 @@ io.on("connection", (socket) => {
           private: toPrivateView(room.state, playerId),
         });
         emitRoom(io, room);
+        void hydrateAvatars(io, room);
         return;
       }
       const added = addHumanToLobby(room, { id: playerId, name });
@@ -794,6 +982,7 @@ io.on("connection", (socket) => {
       });
       emitRoom(io, room);
       broadcastLobby(io);
+      void hydrateAvatars(io, room);
     }
   );
 
@@ -843,8 +1032,28 @@ io.on("connection", (socket) => {
       ) {
         armTurnTimer(io, room);
       }
+      if (room.state.phase === "waiting") void hydrateAvatars(io, room);
     }
   );
+
+  /** Host cancels a waiting table: everyone is sent back to the lobby. */
+  socket.on("room:close", (_payload, ack?: (r: unknown) => void) => {
+    const room = findRoomBySocket(socket.id);
+    if (!room) return ack?.({ ok: false, error: "Tidak sedang di meja." });
+    if (room.sockets.get(socket.id) !== room.state.ownerId) return ack?.({ ok: false, error: "Hanya host yang bisa membatalkan meja." });
+    if (room.state.phase !== "waiting") return ack?.({ ok: false, error: "Permainan sudah dimulai." });
+    const hostName = room.state.players.find((player) => player.id === room.state.ownerId)?.name ?? "Host";
+    for (const [otherSocketId] of room.sockets) {
+      const other = io.sockets.sockets.get(otherSocketId);
+      other?.leave(room.code);
+      other?.join(LOBBY_CHANNEL);
+      if (otherSocketId !== socket.id) io.to(otherSocketId).emit("room:closed", { code: room.code, hostName });
+    }
+    room.sockets.clear();
+    deleteRoom(room);
+    ack?.({ ok: true });
+    broadcastLobby(io);
+  });
 
   socket.on("room:start", (_payload, ack?: (r: unknown) => void) => {
     const room = findRoomBySocket(socket.id);
@@ -867,6 +1076,7 @@ io.on("connection", (socket) => {
       return;
     }
     room.state = result.state;
+    beginReplay(room);
     count("online", room.state.players.filter(p => p.kind === "human").map(p => p.id));
     ack?.({ ok: true });
     afterGameMutation(io, room);
@@ -1019,16 +1229,18 @@ io.on("connection", (socket) => {
         return;
       }
       const playerId = room.sockets.get(socket.id)!;
-      const result = applyAction(room.state, {
+      const action: GameAction = {
         type: "DRAW",
         source: payload.source,
         discardPlayerId: payload.discardPlayerId,
         playerId,
-      });
+      };
+      const result = applyAction(room.state, action);
       if (!result.ok) {
         ack?.({ ok: false, error: result.error });
         return;
       }
+      recordMove(room, action);
       room.state = result.state;
       ack?.({ ok: true });
       afterGameMutation(io, room);
@@ -1044,15 +1256,17 @@ io.on("connection", (socket) => {
         return;
       }
       const playerId = room.sockets.get(socket.id)!;
-      const result = applyAction(room.state, {
+      const action: GameAction = {
         type: "DISCARD",
         instanceId: payload.instanceId,
         playerId,
-      });
+      };
+      const result = applyAction(room.state, action);
       if (!result.ok) {
         ack?.({ ok: false, error: result.error });
         return;
       }
+      recordMove(room, action);
       room.state = result.state;
       ack?.({ ok: true });
       afterGameMutation(io, room);
@@ -1090,15 +1304,17 @@ io.on("connection", (socket) => {
         return;
       }
       const playerId = room.sockets.get(socket.id)!;
-      const result = applyAction(room.state, {
+      const action: GameAction = {
         type: "REORDER_HAND",
-        order: payload.order,
+        order: Array.isArray(payload?.order) ? payload.order : [],
         playerId,
-      });
+      };
+      const result = applyAction(room.state, action);
       if (!result.ok) {
         ack?.({ ok: false, error: result.error });
         return;
       }
+      recordMove(room, action);
       room.state = result.state;
       ack?.({ ok: true });
       queueRoomSnapshot(room);
@@ -1181,6 +1397,7 @@ function deleteRoom(room: Room): void {
   clearQuickMatchTimer(room);
   clearBotTimer(room);
   clearAllDisconnectTimers(room);
+  finishLiveGame(room.code);
   rooms.delete(room.code);
   queueRoomDeletion(room);
 }
@@ -1244,6 +1461,10 @@ function findRoomBySocket(socketId: string): Room | undefined {
   return undefined;
 }
 
+function isGameInProgress(state: FullGameState): boolean {
+  return state.phase === "turn_choose_source" || state.phase === "turn_must_discard";
+}
+
 async function startServer(): Promise<void> {
   await initializeAdminStorage();
   const savedRooms = await loadRoomSnapshots();
@@ -1260,8 +1481,12 @@ async function startServer(): Promise<void> {
       startDeadlineAt: null,
       tableActionCooldownUntil: 0,
       rematchRoomCode: saved.rematchRoomCode,
+      // Games in progress keep their replay log, so they stay watchable and still get a replay.
+      // Finished rooms never restore it: their replay was already saved when the game ended.
+      replay: isGameInProgress(saved.state) ? saved.replay ?? null : null,
     };
     rooms.set(room.code, room);
+    if (room.replay) registerLiveGame(room);
     if (room.state.phase === "waiting" && room.state.quickMatchStartedAt) {
       const remaining = room.state.quickMatchStartedAt + QUICK_MATCH_WAIT_MS - Date.now();
       if (remaining <= 0) startQuickMatch(io, room);
@@ -1276,6 +1501,7 @@ async function startServer(): Promise<void> {
       else armTurnTimer(io, room);
     }
   }
+  startPushRelay();
   httpServer.listen(PORT, "0.0.0.0", () => {
     console.log(`Ceki server on http://0.0.0.0:${PORT}`);
   });

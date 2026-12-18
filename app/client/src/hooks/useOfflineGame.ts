@@ -280,7 +280,7 @@ export function useOfflineGame() {
   }, [state?.pausedById, state?.pauseDeadlineAt, scheduleBots]);
 
   const start = useCallback(
-    (opts: { name: string; botCount: number }) => {
+    (opts: { name: string; botCount: number; avatarStyle?: string | null; avatarSeed?: string | null }) => {
       clearBotTimer();
       setError(null);
       setAnimating(false);
@@ -291,6 +291,11 @@ export function useOfflineGame() {
         humanName: opts.name || "Pemain",
         botCount: opts.botCount,
       });
+      const human = game.players.find((player) => player.id === HUMAN_ID);
+      if (human && opts.avatarStyle) {
+        human.avatarStyle = opts.avatarStyle;
+        human.avatarSeed = opts.avatarSeed ?? null;
+      }
       game.profileGameKey = `offline:${globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`}`;
       void fetch("/api/offline-start", {
         method: "POST", headers: { "Content-Type": "application/json" },
@@ -306,9 +311,12 @@ export function useOfflineGame() {
   const playAgain = useCallback(() => {
     const current = stateRef.current;
     if (!current) return;
+    const human = current.players.find((player) => player.id === HUMAN_ID);
     start({
-      name: current.players.find((player) => player.id === HUMAN_ID)?.name ?? "Pemain",
+      name: human?.name ?? "Pemain",
       botCount: current.players.filter((player) => player.kind === "bot").length,
+      avatarStyle: human?.avatarStyle,
+      avatarSeed: human?.avatarSeed,
     });
   }, [start]);
 

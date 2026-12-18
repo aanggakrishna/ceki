@@ -34,6 +34,9 @@ import type {
 } from "@ceki/shared";
 import { CardView } from "./CardView";
 import { PlayerAvatar } from "./PlayerAvatar";
+import { seatAvatar } from "../lib/avatars";
+import { ShareSheet } from "./ShareSheet";
+import { SITE_URL, type ShareStatus } from "../lib/share";
 import { TakenCards } from "./TakenCards";
 import { Hand, reorderCards } from "./Hand";
 import {
@@ -229,7 +232,7 @@ function OpponentSeat({
       <div className="seat-details">
       <div className="name player-name-with-avatar">
         <span className="reaction-avatar-origin" data-reaction-avatar={player.id}>
-          <PlayerAvatar name={player.name} avatar_style="lorelei-neutral" avatar_seed={player.id} className="table-seat-avatar" />
+          <PlayerAvatar name={player.name} {...seatAvatar(player)} className="table-seat-avatar" />
         </span>
         <span>{player.name}</span>
         {player.kind === "bot" && <RobotIcon size={16} weight="duotone" aria-label="Bot" />}
@@ -511,6 +514,23 @@ export function GameTable({
         (card) => card.instanceId !== publicState.winningCard?.instanceId
       ))
     : null;
+  const [shareOpen, setShareOpen] = useState(false);
+  const meName = publicState.players.find((p) => p.id === playerId)?.name ?? "Aku";
+  const resultShare = useMemo<ShareStatus>(() => {
+    const iWon = winner?.id === playerId;
+    const result = publicState.result ?? "Nyapih";
+    const opponents = publicState.players.filter((p) => p.id !== playerId).map((p) => p.name);
+    return {
+      eyebrow: `${meName} · Ceki Bali`,
+      headline: !winner ? "Nyapih, seri!" : iWon ? `Menang ${result}!` : `${winner.name} menang ${result}`,
+      facts: [`${publicState.players.length} pemain`, ...(winner ? [`${result === "Ngandang" ? 2 : 1} poin`] : []), ...(publicState.roomCode ? [`Meja ${publicState.roomCode}`] : ["Latihan"])],
+      text: !winner
+        ? `Seru! Pertandingan Ceki Bali-ku berakhir seri melawan ${opponents.join(", ")}. Ayo main bareng!`
+        : iWon ? `Aku baru menang ${result} di Ceki Bali melawan ${opponents.join(", ")}! Berani tantang?`
+        : `${winner.name} menang ${result} di meja Ceki Bali-ku. Ayo main bareng!`,
+      url: SITE_URL,
+    };
+  }, [winner, playerId, meName, publicState.result, publicState.players, publicState.roomCode]);
   async function handlePlayAgain() {
     setRematchPending(true);
     try {
@@ -1038,6 +1058,8 @@ export function GameTable({
             cards={privateView.hand}
             playerId={playerId}
             playerName={me?.name ?? "Anda"}
+            avatarStyle={me?.avatarStyle}
+            avatarSeed={me?.avatarSeed}
             ids={handIds}
             melds={melds}
             discard={playerPile(playerId)}
@@ -1098,7 +1120,7 @@ export function GameTable({
               </div>
             </header>
             {winner && <div className="winner-identity-card">
-              <PlayerAvatar name={winner.name} avatar_style="lorelei-neutral" avatar_seed={winner.id} className="winner-identity-avatar" />
+              <PlayerAvatar name={winner.name} {...seatAvatar(winner)} className="winner-identity-avatar" />
               <div><span>{winner.id === playerId ? "KAMU MENANG" : "PEMENANG MEJA"}</span><strong>{winner.name}</strong><small>{publicState.result} · {publicState.result === "Ngandang" ? 2 : 1} poin</small></div>
               <CrownIcon className="winner-crown" size={30} weight="fill" aria-hidden="true" />
             </div>}
@@ -1140,7 +1162,7 @@ export function GameTable({
                   >
                     <div className="reveal-row-head">
                       <strong className="player-name-with-avatar">
-                        <PlayerAvatar name={p.name} avatar_style="lorelei-neutral" avatar_seed={p.id} className="lobby-player-avatar" />
+                        <PlayerAvatar name={p.name} {...seatAvatar(p)} className="lobby-player-avatar" />
                         {p.name}
                         {p.id === playerId ? " (Anda)" : ""}
                         {p.kind === "bot" && <RobotIcon size={15} weight="duotone" aria-label="Bot" />}
@@ -1187,11 +1209,13 @@ export function GameTable({
             </div>
 
             <div className="row win-modal-actions" style={{ justifyContent: "center", marginTop: 12 }}>
+              <button type="button" onClick={() => setShareOpen(true)}>Bagikan hasil</button>
               <button type="button" className="secondary" onClick={onLeave}>Keluar</button>
             </div>
           </div>
         </div>
       ))}
+      {ended && shareOpen && <ShareSheet title="Bagikan hasil pertandingan" status={resultShare} onClose={() => setShareOpen(false)} />}
       {ended && rematchInvite && (
         <div className="rematch-invite-overlay" role="dialog" aria-modal="true" aria-labelledby="rematch-invite-title">
           <div className="rematch-invite-card">

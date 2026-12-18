@@ -1,14 +1,16 @@
 import { useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
-import { ArrowClockwiseIcon, CheckIcon, MagnifyingGlassIcon, MapPinIcon, TrophyIcon, UserPlusIcon, UsersIcon, UsersThreeIcon, XIcon } from "@phosphor-icons/react";
+import { isInviteExpired } from "../lib/invites";
+import { formatBaliDate, lastDayOf, periodBounds, seasonName, timeLeftLabel, type RankPeriod } from "../lib/season";
+import { ArrowClockwiseIcon, CalendarBlankIcon, CheckIcon, HourglassMediumIcon, MagnifyingGlassIcon, MapPinIcon, TrophyIcon, UserPlusIcon, UsersIcon, UsersThreeIcon, XIcon } from "@phosphor-icons/react";
 import { RdHeader } from "./redesign/Decor";
 import { supabase } from "../lib/supabase";
 import { PlayerAvatar } from "./PlayerAvatar";
 
-type Period = "daily" | "monthly" | "yearly";
+type Period = RankPeriod;
 type PublicPlayer = {
   player_id: string; player_code: string; display_name: string; avatar_style?: string; avatar_seed?: string; matches: number;
-  wins: number; losses?: number; draws?: number; friend_state?: string; requested_by_me?: boolean;
+  wins: number; losses?: number; draws?: number; points?: number; friend_state?: string; requested_by_me?: boolean;
   place?: number; ngandang?: number; ngambah?: number; online_matches?: number; offline_matches?: number;
   location_region?: string; distance_band?: string;
 };
@@ -17,8 +19,29 @@ export type GameInviteRow = { invite_id: string; from_user: string; player_code:
 
 const BALI_REGIONS = ["Denpasar", "Badung", "Gianyar", "Tabanan", "Bangli", "Klungkung", "Karangasem", "Buleleng", "Jembrana"];
 const PERIODS: { id: Period; label: string }[] = [
-  { id: "daily", label: "Harian" }, { id: "monthly", label: "Bulanan" }, { id: "yearly", label: "Tahunan" },
+  { id: "daily", label: "Harian" }, { id: "monthly", label: "Bulanan" }, { id: "quarterly", label: "3 Bulanan" },
 ];
+const PERIOD_RULE: Record<Period, string> = {
+  daily: "Peringkat menurut jumlah menang hari ini.",
+  monthly: "Peringkat menurut jumlah menang bulan ini.",
+  quarterly: "Peringkat menurut poin musim ini. Poin hangus dan peringkat diulang setiap 3 bulan.",
+};
+
+/** Start, end and time left of the selected ranking period, in Bali time. */
+function PeriodBanner({ period }: { period: Period }) {
+  const { start, end } = periodBounds(period);
+  const last = lastDayOf(end);
+  const range = period === "daily" ? formatBaliDate(start)
+    : `${formatBaliDate(start, start.getUTCFullYear() !== last.getUTCFullYear())} – ${formatBaliDate(last)}`;
+  return <div className="rd-period-banner" role="note">
+    <CalendarBlankIcon size={18} aria-hidden="true" />
+    <div>
+      <strong>{period === "quarterly" ? `${seasonName()} · ${range}` : range}</strong>
+      <small>{PERIOD_RULE[period]}</small>
+    </div>
+    <span className="rd-period-left"><HourglassMediumIcon size={14} aria-hidden="true" />{period === "quarterly" ? "Kedaluwarsa " : "Berakhir "}{timeLeftLabel(end)}</span>
+  </div>;
+}
 
 export function CommunityPage({ friendPresence, watchFriends, onJoinInvite, onInviteFriend }: {
   onClose: () => void;
@@ -114,6 +137,13 @@ export function CommunityPage({ friendPresence, watchFriends, onJoinInvite, onIn
     return () => watchFriends([]);
   }, [tab]);
 
+  const [clock, setClock] = useState(() => Date.now());
+  useEffect(() => {
+    if (!invites.length) return;
+    const timer = window.setInterval(() => setClock(Date.now()), 15_000);
+    return () => window.clearInterval(timer);
+  }, [invites.length]);
+  const liveInvites = useMemo(() => invites.filter((invite) => !isInviteExpired(invite.created_at, clock)), [invites, clock]);
   const acceptedFriends = useMemo(() => friends.filter((friend) => friend.status === "accepted"), [friends]);
   const onlineFriends = useMemo(() => acceptedFriends.filter((friend) => friendPresence[friend.friend_id]), [acceptedFriends, friendPresence]);
   const offlineFriends = useMemo(() => acceptedFriends.filter((friend) => !friendPresence[friend.friend_id]), [acceptedFriends, friendPresence]);
@@ -220,12 +250,15 @@ export function CommunityPage({ friendPresence, watchFriends, onJoinInvite, onIn
       <div className="rd-chips" role="group" aria-label="Periode papan peringkat">
         {PERIODS.map((item) => <button key={item.id} type="button" className={period === item.id ? "is-active" : ""} aria-pressed={period === item.id} onClick={() => setPeriod(item.id)}>{item.label}</button>)}
       </div>
+      <PeriodBanner period={period} />
       {loadingBoard ? <div className="rd-empty-card">Memuat peringkat…</div> : leaderboard.length ? <ol className="rd-list">
         {leaderboard.map((player) => <li key={player.player_id} className="rd-list-item is-clickable" onClick={() => void loadSelected(player)}>
           <span className={`rd-rank rank-${player.place}`}>{player.place}</span>
           <PlayerAvatar name={player.display_name || "Pemain Ceki"} avatar_style={player.avatar_style} avatar_seed={player.avatar_seed} className="rd-list-avatar" />
           <div className="rd-list-text"><strong>{player.display_name || "Pemain Ceki"}</strong><small>{player.player_code}</small></div>
-          <span className="rd-score"><strong>{player.wins}</strong><small>menang · {player.matches} main</small></span>
+          {period === "quarterly"
+            ? <span className="rd-score"><strong>{Number(player.points ?? 0).toLocaleString("id-ID")}</strong><small>poin · {player.wins} menang</small></span>
+            : <span className="rd-score"><strong>{player.wins}</strong><small>menang · {player.matches} main</small></span>}
         </li>)}
       </ol> : <div className="rd-empty-card"><TrophyIcon size={28} aria-hidden="true" /><strong>Belum ada hasil di periode ini.</strong><span>Selesaikan pertandingan untuk masuk papan peringkat.</span></div>}
     </section> : tab === "nearby" ? <section className="rd-section">
@@ -239,9 +272,9 @@ export function CommunityPage({ friendPresence, watchFriends, onJoinInvite, onIn
         <div className="rd-row-actions">{renderFriendAction(player)}</div>
       </article>)}</div> : <div className="rd-empty-card"><MapPinIcon size={28} aria-hidden="true" /><strong>Belum ada pemain untuk pilihan ini.</strong><span>Pilih daerah di Profil, atau coba daerah lain.</span></div>}
     </section> : <section className="rd-section">
-      {invites.length > 0 && <div className="rd-group">
-        <h2 className="rd-section-label"><i className="is-gold" />Undangan Meja ({invites.length})</h2>
-        {invites.map((invite) => <article key={invite.invite_id} className="rd-list-item">
+      {liveInvites.length > 0 && <div className="rd-group">
+        <h2 className="rd-section-label"><i className="is-gold" />Undangan Meja ({liveInvites.length})</h2>
+        {liveInvites.map((invite) => <article key={invite.invite_id} className="rd-list-item">
           <span className="rd-icon-circle"><UsersThreeIcon size={19} aria-hidden="true" /></span>
           <div className="rd-list-text"><strong>{invite.display_name}</strong><small>{invite.room_name} · Meja {invite.room_code}</small></div>
           <div className="rd-row-actions"><button type="button" className="rd-btn rd-btn-primary rd-btn-sm" onClick={() => void answerInvite(invite, true)}>Gabung</button><button type="button" className="rd-btn rd-btn-outline rd-btn-sm" onClick={() => void answerInvite(invite, false)}>Tolak</button></div>

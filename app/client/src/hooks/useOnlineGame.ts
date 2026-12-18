@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { updateCardNames } from "../lib/cardNames";
 import { io, type Socket } from "socket.io-client";
 import type {
+  FullGameState,
+  ReplayAction,
   PrivateView,
   PublicGameState,
   PublicRoomInfo,
@@ -17,6 +19,7 @@ import {
   saveOnlineSession,
 } from "../lib/persist";
 import { ensureSupabaseSession, supabase } from "../lib/supabase";
+import { INVITE_TTL_MS } from "../lib/invites";
 
 type SyncPayload = {
   serverNow?: number;
@@ -34,8 +37,15 @@ type RoomResult = {
 };
 
 export type RematchInvite = { code: string; fromName: string; roomName: string };
-export type FriendGameInvite = { id: string; fromName: string; playerCode: string; roomName: string; code: string };
+export type FriendGameInvite = { id: string; fromName: string; playerCode: string; roomName: string; code: string; receivedAt?: number };
 type FriendActionResult = { ok: boolean; error?: string; delivered?: boolean };
+export type LiveGameInfo = { code: string; roomName: string; kind: "public" | "quick"; playerNames: string[]; startedAt: number; watchableAt: number };
+export type LiveGamesResult = { ok: boolean; error?: string; serverNow?: number; delayMs?: number; games?: LiveGameInfo[] };
+export type LiveWatchResult = {
+  ok: boolean; error?: string; serverNow?: number; watchableAt?: number; delayMs?: number;
+  roomName?: string; kind?: "public" | "quick"; playerNames?: string[];
+  initial?: FullGameState; actions?: ReplayAction[]; total?: number; finished?: boolean;
+};
 type VoicePeerSignal = { type: "description"; description: RTCSessionDescriptionInit } | { type: "candidate"; candidate: RTCIceCandidateInit };
 type VoiceSignalPayload = { fromPlayerId: string; signal: VoicePeerSignal };
 
@@ -80,6 +90,14 @@ export function useOnlineGame() {
   const voiceSignalRef = useRef<(payload: VoiceSignalPayload) => void>(() => undefined);
   const [friendPresence, setFriendPresence] = useState<Record<string, boolean>>({});
   const [friendGameInvite, setFriendGameInvite] = useState<FriendGameInvite | null>(null);
+  const [roomClosedNotice, setRoomClosedNotice] = useState<string | null>(null);
+  // The invite dialog closes by itself once the five-minute answer window is over.
+  useEffect(() => {
+    if (!friendGameInvite) return;
+    const left = (friendGameInvite.receivedAt ?? Date.now()) + INVITE_TTL_MS - Date.now();
+    const timer = window.setTimeout(() => setFriendGameInvite((current) => current === friendGameInvite ? null : current), Math.max(0, left));
+    return () => window.clearTimeout(timer);
+  }, [friendGameInvite]);
   const rejoinAttempted = useRef(false);
   const watchedFriendIdsRef = useRef<string[]>([]);
 
@@ -157,7 +175,15 @@ export function useOnlineGame() {
       if (!update?.userId) return;
       setFriendPresence((current) => ({ ...current, [update.userId]: Boolean(update.online) }));
     });
-    socket.on("friends:game-invite", (invite: FriendGameInvite) => setFriendGameInvite(invite));
+    socket.on("friends:game-invite", (invite: FriendGameInvite) => setFriendGameInvite({ ...invite, receivedAt: Date.now() }));
+    socket.on("room:closed", (payload: { code?: string; hostName?: string }) => {
+      clearOnlineSession();
+      setPublicState(null);
+      setPrivateView(null);
+      setPlayerId(null);
+      setStartCountdown(null);
+      setRoomClosedNotice(`${payload?.hostName ?? "Host"} membatalkan meja${payload?.code ? ` ${payload.code}` : ""}.`);
+    });
     socket.on("game:table-action-notice", (notice: TableActionNotice) => {
       const offset = Date.now() - notice.at;
       setTableActionNotice({ ...notice, at: Date.now(), cooldownUntil: notice.cooldownUntil + offset });
@@ -725,16 +751,56 @@ export function useOnlineGame() {
         sock.emit("lobby:list");
       });
     } else {
-      sock?.disconnect();
-      const socket = io(socketUrl(), {
-        path: "/socket.io",
-        tryAllTransports: true,
-      transports: ["websocket", "polling"],
-      });
-      socketRef.current = socket;
-      wireSocket(socket);
+      // Reconnect the same socket so it keeps sending the Supabase token.
+      sock?.connect();
     }
-  }, [wireSocket]);
+  }, []);
+
+  /** Host only: cancel a waiting table and send everyone back to the lobby. */
+  const closeRoom = useCallback((): Promise<RoomResult> => {
+    const sock = socketRef.current;
+    if (!sock?.connected) return Promise.resolve({ ok: false, error: "Belum terhubung ke server" });
+    return new Promise((resolve) => {
+      sock.emit("room:close", {}, (res: RoomResult) => {
+        if (!res?.ok) { setError(res?.error ?? "Meja tidak dapat dibatalkan"); resolve({ ok: false, error: res?.error }); return; }
+        voiceOnRef.current = false;
+        setVoiceOn(false);
+        stopVoiceResources();
+        setPublicState(null);
+        setPrivateView(null);
+        setPlayerId(null);
+        setError(null);
+        setStartCountdown(null);
+        clearOnlineSession();
+        rejoinAttempted.current = true;
+        sock.emit("lobby:list");
+        resolve({ ok: true });
+      });
+    });
+  }, []);
+  const clearRoomClosedNotice = useCallback(() => setRoomClosedNotice(null), []);
+
+  /** Public and Ceki Kilat games in progress that can be watched with a delay. */
+  const listLiveGames = useCallback((): Promise<LiveGamesResult> => {
+    const sock = socketRef.current;
+    if (!sock?.connected) return Promise.resolve({ ok: false, error: "Belum terhubung ke server" });
+    return new Promise((resolve) => {
+      sock.timeout(8000).emit("spectate:list", {}, (err: Error | null, res: LiveGamesResult) => {
+        resolve(err || !res ? { ok: false, error: "Server tidak menjawab." } : res);
+      });
+    });
+  }, []);
+
+  /** Delayed moves of a live game, starting after the `from` moves the viewer already has. */
+  const watchLiveGame = useCallback((code: string, from: number): Promise<LiveWatchResult> => {
+    const sock = socketRef.current;
+    if (!sock?.connected) return Promise.resolve({ ok: false, error: "Belum terhubung ke server" });
+    return new Promise((resolve) => {
+      sock.timeout(8000).emit("spectate:watch", { code, from }, (err: Error | null, res: LiveWatchResult) => {
+        resolve(err || !res ? { ok: false, error: "Server tidak menjawab." } : res);
+      });
+    });
+  }, []);
 
   return {
     connected,
@@ -778,6 +844,11 @@ export function useOnlineGame() {
     declineRematch,
     reorder,
     leave,
+    closeRoom,
+    listLiveGames,
+    watchLiveGame,
+    roomClosedNotice,
+    clearRoomClosedNotice,
     refreshLobby,
     inRoom: publicState != null && playerId != null,
   };

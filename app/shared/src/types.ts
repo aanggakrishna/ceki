@@ -29,6 +29,9 @@ export interface Player {
   seat: number;
   hand: CardInstance[];
   connected?: boolean;
+  /** DiceBear style chosen in the player's profile. */
+  avatarStyle?: string | null;
+  avatarSeed?: string | null;
 }
 
 export type GamePhase =
@@ -82,6 +85,8 @@ export interface PublicGameState {
     handCount: number;
     waitingType: WaitingType | null;
     connected?: boolean;
+    avatarStyle?: string | null;
+    avatarSeed?: string | null;
   }>;
   currentSeat: number;
   stockCount: number;
@@ -187,6 +192,18 @@ export type GameAction =
   | { type: "DISCARD"; instanceId: string; playerId: string }
   | { type: "DECLARE_WIN"; playerId: string }
   | { type: "REORDER_HAND"; order: string[]; playerId: string };
+
+/** Replay step. "at" is milliseconds after the deal started. */
+export type ReplayAction =
+  | { at: number; type: "DRAW"; playerId: string; source: DrawSource; discardPlayerId?: string }
+  | { at: number; type: "DISCARD"; playerId: string; instanceId: string }
+  | { at: number; type: "REORDER_HAND"; playerId: string; order: string[] };
+
+export interface ReplayData {
+  /** Full state right after the deal, with anonymized player ids. */
+  initial: FullGameState;
+  actions: ReplayAction[];
+}
 
 export interface ActionResult {
   ok: boolean;
