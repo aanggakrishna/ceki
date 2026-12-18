@@ -1056,11 +1056,18 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
     ));
   }
 
+  const closeSpectator = () => { setLobbyMode("public"); setPublicTab("replays"); setScreen("online-lobby"); };
   if (screen === "live" && liveCode) {
-    return withMobileNav(<LiveViewer code={liveCode} connected={online.connected} watchLiveGame={online.watchLiveGame} onClose={() => { setLobbyMode("public"); setPublicTab("replays"); setScreen("online-lobby"); }} />);
+    return <Suspense fallback={<div className="community-loading" role="status">Menyiapkan meja…</div>}>
+      <LiveViewer code={liveCode} connected={online.connected} watchLiveGame={online.watchLiveGame} onClose={closeSpectator} />
+      {incomingInviteLayer}
+    </Suspense>;
   }
   if (screen === "replay" && replayId) {
-    return withMobileNav(<ReplayViewer replayId={replayId} onClose={() => { setLobbyMode("public"); setPublicTab("replays"); setScreen("online-lobby"); }} />);
+    return <Suspense fallback={<div className="community-loading" role="status">Menyiapkan meja…</div>}>
+      <ReplayViewer replayId={replayId} onClose={closeSpectator} />
+      {incomingInviteLayer}
+    </Suspense>;
   }
 
   if (screen === "profile") return withMobileNav(<ProfilePage onClose={() => setScreen("home")} onNameChange={saveName} />);

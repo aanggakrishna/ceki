@@ -1,14 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { buildReplayFrames, getWaitingType, type ReplayData, type ReplayFrame } from "@ceki/shared";
+import { buildReplayFrames, getWaitingType, toPrivateView, toPublicState, type ReplayData, type ReplayFrame } from "@ceki/shared";
 import type { LiveGameInfo, LiveGamesResult, LiveWatchResult } from "../hooks/useOnlineGame";
 import { CaretLeftIcon, CaretRightIcon, CrownIcon, EyeIcon, FilmStripIcon, LightningIcon, PauseIcon, PlayIcon, SkipBackIcon, UsersThreeIcon } from "@phosphor-icons/react";
 import { supabase } from "../lib/supabase";
 import { useCardName } from "../lib/cardNames";
 import { seatAvatar } from "../lib/avatars";
-import { CardView } from "./CardView";
+import { GameTable } from "./GameTable";
 import { PlayerAvatar } from "./PlayerAvatar";
-import { RdHeader } from "./redesign/Decor";
+import { RdBackdrop, RdHeader } from "./redesign/Decor";
 
 type ReplaySummary = {
   id: string; room_name: string; visibility: "public" | "quick"; player_names: string[]; winner_name: string | null;
@@ -85,8 +85,92 @@ function describe(frame: ReplayFrame, names: Map<string, string>, baliName: (id:
 }
 
 const SPEEDS = [1, 2, 4];
+const noop = () => undefined;
 
-/** Spectator view: every hand face up, step by step. */
+/** Loading and error screen in the app theme, before the table is ready. */
+function ViewerMessage({ title, message, onClose }: { title: string; message: string; onClose: () => void }) {
+  return <div className="rd-scope">
+    <RdBackdrop />
+    <main className="rd-page rd-replay">
+      <RdHeader title={title} onBack={onClose} backLabel="Kembali ke daftar tontonan" />
+      <div className="rd-empty-card">{message}</div>
+    </main>
+  </div>;
+}
+
+/**
+ * Horizontal list of everyone at the table. Tapping a player switches the
+ * view to their seat: their hand at the bottom, the others face down.
+ */
+function SpectatorBar({ frame, povId, onPick, badge, controls }: {
+  frame: ReplayFrame;
+  povId: string;
+  onPick: (id: string) => void;
+  badge: ReactNode;
+  controls?: ReactNode;
+}) {
+  const baliName = useCardName();
+  const state = frame.state;
+  const ended = state.phase === "ended";
+  const names = useMemo(() => new Map(state.players.map((player) => [player.id, player.name])), [state.players]);
+  return <div className="spectator-bar">
+    <div className="spectator-row">
+      {badge}
+      <div className="spectator-players" role="tablist" aria-label="Lihat dari sudut pandang pemain">
+        {state.players.map((player) => {
+          const waiting = !ended && player.hand.length === 11 ? getWaitingType(player.hand) : null;
+          const turn = !ended && state.currentSeat === player.seat;
+          const winner = ended && player.id === state.winnerId;
+          return <button key={player.id} type="button" role="tab" aria-selected={player.id === povId}
+            className={`spectator-player ${player.id === povId ? "is-pov" : ""} ${turn ? "is-turn" : ""} ${winner ? "is-winner" : ""}`}
+            onClick={() => onPick(player.id)} title={`Lihat dari kursi ${player.name}`}>
+            <PlayerAvatar name={player.name} {...seatAvatar(player)} className="spectator-avatar" />
+            <span className="spectator-name">{player.name}</span>
+            {winner ? <CrownIcon size={13} weight="fill" aria-label="Pemenang" />
+              : waiting ? <em>{waiting.toUpperCase()}</em>
+              : turn ? <em className="is-turn">GILIRAN</em> : null}
+          </button>;
+        })}
+      </div>
+      {controls}
+    </div>
+    <p className="spectator-caption" aria-live="polite">{describe(frame, names, baliName)}</p>
+  </div>;
+}
+
+/** Same table as in a real game, read only, from the chosen player's seat. */
+function SpectatorTable({ frame, povId, onClose, topBar }: { frame: ReplayFrame; povId: string; onClose: () => void; topBar: ReactNode }) {
+  const publicState = useMemo(() => toPublicState(frame.state), [frame.state]);
+  const privateView = useMemo(() => toPrivateView(frame.state, povId), [frame.state, povId]);
+  return <div className="app-shell play-shell spectator-shell">
+    <GameTable
+      spectator
+      topBar={topBar}
+      publicState={publicState}
+      privateView={privateView}
+      playerId={povId}
+      selectedId={null}
+      onSelect={noop}
+      onReorder={noop}
+      onDraw={noop}
+      onDiscard={noop}
+      onLeave={onClose}
+      onPlayAgain={noop}
+      onPause={noop}
+      onResume={noop}
+    />
+  </div>;
+}
+
+/** Remember the chosen seat; fall back to the first seat when it is not at this table. */
+function usePov(frame: ReplayFrame | undefined) {
+  const [povId, setPovId] = useState<string | null>(null);
+  const players = frame?.state.players ?? [];
+  const current = povId && players.some((player) => player.id === povId) ? povId : players[0]?.id ?? "";
+  return [current, setPovId] as const;
+}
+
+/** Finished public game, step by step, with playback controls. */
 export function ReplayViewer({ replayId, onClose }: { replayId: string; onClose: () => void }) {
   const [detail, setDetail] = useState<ReplayDetail | null>(null);
   const [notice, setNotice] = useState("");
@@ -122,75 +206,26 @@ export function ReplayViewer({ replayId, onClose }: { replayId: string; onClose:
   }, [playing, index, last, speed, frames.length]);
 
   const frame = frames[Math.min(index, last)];
-  const header = <RdHeader title={detail?.room_name ?? "Replay"} subtitle={detail ? detail.player_names.join(" · ") : undefined} onBack={onClose} backLabel="Kembali ke daftar replay" />;
-  if (!frame) return <main className="rd-page rd-replay">{header}<div className="rd-empty-card">{notice || "Memuat replay…"}</div></main>;
+  const [povId, setPovId] = usePov(frame);
+  if (!frame) return <ViewerMessage title={detail?.room_name ?? "Replay"} message={notice || "Memuat replay…"} onClose={onClose} />;
 
-  return <main className="rd-page rd-replay">
-    {header}
-    <ReplayStage frame={frame} stepLabel={`Langkah ${index} / ${last}`} />
-    <section className="rd-replay-controls" aria-label="Kontrol replay">
-      <input type="range" min={0} max={last} value={index} onChange={(event) => { setPlaying(false); setIndex(Number(event.target.value)); }} aria-label="Posisi replay" />
-      <div className="rd-replay-buttons">
-        <button type="button" className="rd-icon-square" onClick={() => { setPlaying(false); setIndex(0); }} aria-label="Ulang dari awal" title="Ulang dari awal"><SkipBackIcon size={18} aria-hidden="true" /></button>
-        <button type="button" className="rd-icon-square" onClick={() => { setPlaying(false); setIndex((value) => Math.max(0, value - 1)); }} disabled={index === 0} aria-label="Langkah sebelumnya" title="Langkah sebelumnya"><CaretLeftIcon size={18} aria-hidden="true" /></button>
-        <button type="button" className="rd-btn rd-btn-primary" onClick={() => { if (index >= last) setIndex(0); setPlaying((value) => !value); }}>
-          {playing ? <><PauseIcon size={18} weight="fill" aria-hidden="true" />Jeda</> : <><PlayIcon size={18} weight="fill" aria-hidden="true" />{index >= last ? "Putar ulang" : "Putar"}</>}
-        </button>
-        <button type="button" className="rd-icon-square" onClick={() => { setPlaying(false); setIndex((value) => Math.min(last, value + 1)); }} disabled={index >= last} aria-label="Langkah berikutnya" title="Langkah berikutnya"><CaretRightIcon size={18} aria-hidden="true" /></button>
-        <button type="button" className="rd-btn rd-btn-outline rd-btn-sm" onClick={() => setSpeed((value) => SPEEDS[(SPEEDS.indexOf(value) + 1) % SPEEDS.length]!)} aria-label={`Kecepatan ${speed} kali`}>{speed}×</button>
-      </div>
-    </section>
-  </main>;
-}
-
-/** Table as a spectator sees it: every hand face up, plus what just happened. */
-function ReplayStage({ frame, stepLabel, badge }: { frame: ReplayFrame; stepLabel: string; badge?: ReactNode }) {
-  const baliName = useCardName();
-  const state = frame.state;
-  const names = useMemo(() => new Map(state.players.map((player) => [player.id, player.name])), [state.players]);
-  const ended = state.phase === "ended";
-  const winner = state.players.find((player) => player.id === state.winnerId);
-  const actorId = frame.action?.playerId;
-  return <>
-    <section className="rd-card rd-replay-status" aria-live="polite">
-      {badge}
-      <span className="rd-replay-step">{stepLabel}</span>
-      <strong>{describe(frame, names, baliName)}</strong>
-      <small>Sisa deck {state.stock.length} kartu</small>
-    </section>
-    {ended && <section className="rd-card rd-replay-result">
-      <CrownIcon size={24} weight="fill" aria-hidden="true" />
-      <div>
-        <strong>{winner ? `${winner.name} menang ${state.result}` : "Nyapih · kocokan habis"}</strong>
-        {state.winningCard && <small>Kartu penentu: {baliName(state.winningCard.cardId)}</small>}
-      </div>
-      {state.winningCard && <CardView card={state.winningCard} className="mini reveal" />}
-    </section>}
-    <ul className="rd-replay-seats">
-      {state.players.map((player) => {
-        const waiting = !ended ? getWaitingType(player.hand.length === 11 ? player.hand : []) : null;
-        const pile = state.discardPiles[player.id] ?? [];
-        const turn = !ended && state.currentSeat === player.seat;
-        return <li key={player.id} className={`rd-replay-seat ${turn ? "is-turn" : ""} ${player.id === actorId ? "is-actor" : ""} ${player.id === state.winnerId ? "is-winner" : ""}`}>
-          <div className="rd-replay-seat-head">
-            <PlayerAvatar name={player.name} {...seatAvatar(player)} className="rd-list-avatar" />
-            <strong>{player.name}</strong>
-            {turn && <span className="rd-pill">Giliran</span>}
-            {waiting && <span className="rd-pill is-gold">{waiting.toUpperCase()}</span>}
-            {player.id === state.winnerId && <CrownIcon size={16} weight="fill" aria-label="Pemenang" />}
-          </div>
-          <div className="rd-replay-hand" aria-label={`Kartu ${player.name}`}>
-            {player.hand.map((card) => <CardView key={card.instanceId} card={card}
-              className={`mini reveal ${state.drawnCard?.instanceId === card.instanceId || state.winningCard?.instanceId === card.instanceId ? "win-card-glow" : ""}`} />)}
-          </div>
-          {pile.length > 0 && <div className="rd-replay-pile" aria-label={`Buangan ${player.name}`}>
-            <small>Buangan</small>
-            {pile.slice(-6).map((card) => <CardView key={card.instanceId} card={card} className="mini reveal" />)}
-          </div>}
-        </li>;
-      })}
-    </ul>
+  const step = (delta: number) => { setPlaying(false); setIndex((value) => Math.min(last, Math.max(0, value + delta))); };
+  const controls = <div className="spectator-controls" aria-label="Kontrol replay">
+    <button type="button" className="secondary btn-compact" onClick={() => { setPlaying(false); setIndex(0); }} aria-label="Ulang dari awal" title="Ulang dari awal"><SkipBackIcon size={16} aria-hidden="true" /></button>
+    <button type="button" className="secondary btn-compact" onClick={() => step(-1)} disabled={index === 0} aria-label="Langkah sebelumnya" title="Langkah sebelumnya"><CaretLeftIcon size={16} aria-hidden="true" /></button>
+    <button type="button" className="primary btn-compact spectator-play" onClick={() => { if (index >= last) setIndex(0); setPlaying((value) => !value); }} aria-label={playing ? "Jeda" : "Putar"}>
+      {playing ? <PauseIcon size={16} weight="fill" aria-hidden="true" /> : <PlayIcon size={16} weight="fill" aria-hidden="true" />}
+    </button>
+    <button type="button" className="secondary btn-compact" onClick={() => step(1)} disabled={index >= last} aria-label="Langkah berikutnya" title="Langkah berikutnya"><CaretRightIcon size={16} aria-hidden="true" /></button>
+    <button type="button" className="secondary btn-compact" onClick={() => setSpeed((value) => SPEEDS[(SPEEDS.indexOf(value) + 1) % SPEEDS.length]!)} aria-label={`Kecepatan ${speed} kali`} title="Kecepatan">{speed}×</button>
+    <span className="spectator-step">{index}/{last}</span>
+  </div>;
+  const topBar = <>
+    <SpectatorBar frame={frame} povId={povId} onPick={setPovId} controls={controls}
+      badge={<span className="spectator-badge"><FilmStripIcon size={14} aria-hidden="true" />REPLAY</span>} />
+    <input className="spectator-scrub" type="range" min={0} max={last} value={index} onChange={(event) => { setPlaying(false); setIndex(Number(event.target.value)); }} aria-label="Posisi replay" />
   </>;
+  return <SpectatorTable frame={frame} povId={povId} onClose={onClose} topBar={topBar} />;
 }
 
 /** Live games list: watch public tables and Ceki Kilat with a one-minute delay. */
@@ -254,7 +289,7 @@ export function LiveViewer({ code, connected, watchLiveGame, onClose }: {
   onClose: () => void;
 }) {
   const [data, setData] = useState<ReplayData | null>(null);
-  const [meta, setMeta] = useState<{ roomName: string; playerNames: string[] } | null>(null);
+  const [roomName, setRoomName] = useState("Tonton Langsung");
   const [finished, setFinished] = useState(false);
   const [notice, setNotice] = useState("");
   const countRef = useRef(0);
@@ -272,7 +307,7 @@ export function LiveViewer({ code, connected, watchLiveGame, onClose }: {
         return;
       }
       setNotice("");
-      if (result.roomName) setMeta({ roomName: result.roomName, playerNames: result.playerNames ?? [] });
+      if (result.roomName) setRoomName(result.roomName);
       const fresh = result.actions ?? [];
       if (result.initial) {
         countRef.current = fresh.length;
@@ -294,13 +329,16 @@ export function LiveViewer({ code, connected, watchLiveGame, onClose }: {
     try { return buildReplayFrames(data); } catch { return []; }
   }, [data]);
   const frame = frames.at(-1);
-  const header = <RdHeader title={meta?.roomName ?? "Tonton Langsung"} subtitle={meta?.playerNames.join(" · ")} onBack={onClose} backLabel="Kembali ke daftar" />;
-  if (!frame) return <main className="rd-page rd-replay">{header}<div className="rd-empty-card">{notice || "Menyiapkan meja…"}</div></main>;
-  return <main className="rd-page rd-replay">
-    {header}
-    <ReplayStage frame={frame} stepLabel={`Langkah ${frames.length - 1}`}
-      badge={finished ? <span className="rd-live-badge is-done">SELESAI</span> : <span className="rd-live-badge"><i />LIVE · tertunda 1 menit</span>} />
-    {notice && <p className="rd-notice" role="status">{notice}</p>}
-    <p className="rd-hint rd-center">Kartu semua pemain terlihat, tetapi setiap langkah baru muncul 1 menit setelah dimainkan agar tidak membantu pemain di meja.</p>
-  </main>;
+  const [povId, setPovId] = usePov(frame);
+  if (!frame) return <ViewerMessage title={roomName} message={notice || "Menyiapkan meja…"} onClose={onClose} />;
+
+  const badge = finished
+    ? <span className="spectator-badge is-done">SELESAI</span>
+    : <span className="spectator-badge is-live" title="Langkah muncul 1 menit setelah dimainkan"><i />LIVE · −1 mnt</span>;
+  const topBar = <>
+    <SpectatorBar frame={frame} povId={povId} onPick={setPovId} badge={badge}
+      controls={<span className="spectator-step">Langkah {frames.length - 1}</span>} />
+    {notice && <p className="spectator-caption is-warning" role="status">{notice}</p>}
+  </>;
+  return <SpectatorTable frame={frame} povId={povId} onClose={onClose} topBar={topBar} />;
 }

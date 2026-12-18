@@ -89,6 +89,10 @@ interface Props {
   setBeforeAction?: (
     fn: ((action: VisibleAction) => Promise<void>) | null
   ) => void;
+  /** Read-only table for replays and live watching: no moves, chat, pause or rematch. */
+  spectator?: boolean;
+  /** Shown above the table, e.g. the spectator's player strip and controls. */
+  topBar?: ReactNode;
 }
 
 function DiscardDropZone({
@@ -130,6 +134,7 @@ function TurnCornerIndicator({
   playerName,
   waitingType,
   takeCue,
+  untimed = false,
 }: {
   deadlineAt: number | null | undefined;
   timeoutSec: number;
@@ -137,6 +142,8 @@ function TurnCornerIndicator({
   playerName: string;
   waitingType: WaitingType | null;
   takeCue: boolean;
+  /** Spectators watch recorded moves, so a live countdown would be meaningless. */
+  untimed?: boolean;
 }) {
   const [left, setLeft] = useState(0);
 
@@ -153,6 +160,15 @@ function TurnCornerIndicator({
     return () => window.clearInterval(id);
   }, [deadlineAt]);
 
+  if (untimed) {
+    return (
+      <div className="turn-corner is-untimed" aria-label={`Giliran ${playerName}`}>
+        <div className="turn-corner-head"><span className="turn-corner-label">GILIRAN</span></div>
+        <strong className="turn-corner-name">{playerName}</strong>
+        {waitingType && <span className="turn-corner-state">{`${waitingType.toUpperCase()} · MENUNGGU BUKAAN`}</span>}
+      </div>
+    );
+  }
   if (deadlineAt == null) return null;
 
   const urgent = left <= 5;
@@ -288,6 +304,8 @@ export function GameTable({
   error,
   busy,
   setBeforeAction,
+  spectator = false,
+  topBar,
 }: Props) {
   const [now, setNow] = useState(() => Date.now());
   const [actionMenuOpen, setActionMenuOpen] = useState(false);
@@ -461,9 +479,13 @@ export function GameTable({
     publicState.phase !== "waiting";
 
   const canChooseSource =
-    myTurn && !preparing && publicState.phase === "turn_choose_source" && !busy;
+    !spectator && myTurn && !preparing && publicState.phase === "turn_choose_source" && !busy;
   const canDiscard =
-    myTurn && publicState.phase === "turn_must_discard" && !busy;
+    !spectator && myTurn && publicState.phase === "turn_must_discard" && !busy;
+  /** Spectators see names; players see "Anda" for themselves. */
+  const selfLabel = spectator ? (me?.name ?? "Pemain") : "Anda";
+  const [resultHidden, setResultHidden] = useState(false);
+  useEffect(() => { if (!ended) setResultHidden(false); }, [ended]);
   const discardCount = Object.values(publicState.discardPiles).reduce((sum, pile) => sum + pile.length, 0);
   const discardCardsById = new Map(Object.values(publicState.discardPiles).flat().map((card) => [card.instanceId, card]));
   const discardOrder = publicState.discardOrder.filter((id) => discardCardsById.has(id));
@@ -721,12 +743,14 @@ export function GameTable({
     })();
   }, [publicState, setBeforeAction, playFly, playerId]);
 
-  const sensors = useSensors(
+  const playerSensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 8 } }),
     useSensor(TouchSensor, {
       activationConstraint: { delay: 140, tolerance: 8 },
     })
   );
+  const noSensors = useSensors();
+  const sensors = spectator ? noSensors : playerSensors;
 
   const handIds = useMemo(
     () => privateView?.hand.map((c) => c.instanceId) ?? [],
@@ -835,13 +859,14 @@ export function GameTable({
             return <button type="button" key={id} onClick={() => inspect(owner.id)}
               aria-label={`${owner.name} · ${baliName(card.cardId)}`}>
               <CardView card={card} />
-              <small>{owner.id === playerId ? "Anda" : owner.name}</small>
+              <small>{owner.id === playerId ? selfLabel : owner.name}</small>
             </button>;
           })}
         </div>
       </div>
     </aside>
-    <div className="table-wrap">
+    <div className={`table-wrap ${spectator ? "is-spectator" : ""}`}>
+      {topBar}
       {dealing && <div className="deal-overlay">
         <div className="deal-ring">
           <div className="shuffle-stack" style={{ animationDuration: SHUFFLE_MS + "ms" }}>
@@ -887,8 +912,8 @@ export function GameTable({
                 ? "Buang kartu"
                 : publicState.phase}
         </span>
-        <button type="button" className="secondary btn-compact" onClick={onLeave} title="Keluar dari meja" data-tooltip="Keluar dari meja">
-          Keluar
+        <button type="button" className="secondary btn-compact" onClick={onLeave} title={spectator ? "Kembali ke daftar tontonan" : "Keluar dari meja"} data-tooltip={spectator ? "Kembali ke daftar tontonan" : "Keluar dari meja"}>
+          {spectator ? "Kembali" : "Keluar"}
         </button>
         {onToggleVoice && <button type="button" className={`secondary btn-compact voice-toggle ${voiceOn ? "is-on" : ""}`} onClick={onToggleVoice}
           aria-label={voiceOn ? "Matikan mikrofon" : "Aktifkan mikrofon"} aria-pressed={voiceOn} disabled={voiceBusy}
@@ -896,7 +921,7 @@ export function GameTable({
           data-tooltip={voiceBusy ? "Meminta izin mikrofon…" : voiceError || (voiceOn ? "Mikrofon aktif · klik untuk mematikan" : "Aktifkan mikrofon untuk bicara")}>
           {voiceOn ? <MicrophoneIcon size={20} weight="fill" aria-hidden="true" /> : <MicrophoneSlashIcon size={20} aria-hidden="true" />}
         </button>}
-        {!ended && (paused
+        {!ended && !spectator && (paused
           ? pauseOwnerCanResume && <button type="button" className="primary btn-compact" onClick={onResume}>Lanjutkan · {Math.floor(pauseSeconds / 60)}:{String(pauseSeconds % 60).padStart(2, "0")}</button>
           : <button type="button" className="secondary btn-compact" onClick={onPause}>Jeda</button>)}
       </div>
@@ -911,7 +936,7 @@ export function GameTable({
           {activeReaction && reactionOrigin && reactionOrigin.id === activeReaction.id && <span key={activeReaction.id}
             className="player-reaction-float" style={{ left: reactionOrigin.x, top: reactionOrigin.y }}
             aria-label={`${activeReaction.playerName} bereaksi ${activeReaction.emoji}`}>{activeReaction.emoji}</span>}
-          {!ended && <div className="table-reaction-launcher">
+          {!ended && !spectator && <div className="table-reaction-launcher">
             {reactionMenuOpen && <div className="table-reaction-menu" role="menu" aria-label="Pilih reaksi">
               {reactionEmojis.map((emoji) => <button type="button" key={emoji} role="menuitem" aria-label={`Kirim reaksi ${emoji}`} onClick={() => sendReaction(emoji)}>{emoji}</button>)}
             </div>}
@@ -943,7 +968,7 @@ export function GameTable({
               </svg>
             </span>)}
           </div>}
-          {!ended && <div className="table-action-launcher">
+          {!ended && !spectator && <div className="table-action-launcher">
             {actionMenuOpen && <div className="table-action-menu" role="menu" aria-label="Aksi meja">
               {(Object.keys(actionCopy) as TableActionKind[]).map((kind) => <button key={kind} type="button" role="menuitem"
                 disabled={actionCooldownLeft > 0 || Boolean(busy)} onClick={() => void triggerTableAction(kind)}>
@@ -974,6 +999,7 @@ export function GameTable({
               playerName={current?.name ?? "—"}
               waitingType={current?.waitingType ?? null}
               takeCue={canChooseSource}
+              untimed={spectator}
             />
           )}
           {privateView?.observedStockDraw && !ended && (
@@ -1001,7 +1027,7 @@ export function GameTable({
                     <CardView faceDown className="pile-card pile-shadow" />
                     <CardView faceDown className="pile-card" />
                   </div>
-                  {!ended && (
+                  {!ended && !spectator && (
                     <button
                       type="button"
                       className={`pile-btn ${canChooseSource ? "take-cue-button" : ""}`}
@@ -1029,7 +1055,7 @@ export function GameTable({
                   {publicState.players.filter(p => !filter || p.id === filter).map((player) => {
                     const pile = publicState.discardPiles[player.id] ?? [];
                     return <section className="discard-player-row" key={player.id}>
-                      <div className="discard-player-heading"><strong>{player.name}{player.id === playerId ? " (Kamu)" : ""}</strong><span>{pile.length} kartu</span></div>
+                      <div className="discard-player-heading"><strong>{player.name}{player.id === playerId && !spectator ? " (Kamu)" : ""}</strong><span>{pile.length} kartu</span></div>
                       {pile.length ? <div className="discard-small-cards">{[...pile].reverse().map((card, index) => <button type="button" className="discard-small-card" key={card.instanceId} disabled={!canTake || player.id !== previous?.id || card.instanceId !== latestDiscard?.instanceId} onClick={() => { void onDraw("discard", player.id); history.current?.close(); }}><CardView card={card} className="discard-small-card-art" />{index === 0 && <small>TERATAS</small>}</button>)}</div> : <p className="discard-empty-row">Belum ada buangan.</p>}
                     </section>;
                   })}
@@ -1044,7 +1070,7 @@ export function GameTable({
           <div className="win-ready-banner" role="status">
             <strong>{activeWait.type.toUpperCase()}{activeWait.lima && " LIMA"}</strong>
             {activeWait.lima ? waits.map(w => (
-              <button key={w.pairCardId} aria-pressed={w === activeWait}
+              <button key={w.pairCardId} aria-pressed={w === activeWait} disabled={spectator}
                 onClick={() => {
                   const ids = w.pair.map(c => c.instanceId);
                   onReorder([...ids, ...handIds.filter(id => !ids.includes(id))]);
@@ -1082,7 +1108,7 @@ export function GameTable({
         </DragOverlay>
       </DndContext>
 
-      {ended && (showingWinReveal ? (
+      {ended && !resultHidden && (showingWinReveal ? (
         <div className="win-overlay win-reveal-overlay" role="status" aria-live="assertive">
           <div className="win-reveal-card">
             <span className="win-reveal-kicker">NYAGA · KARTU COCOK</span>
@@ -1107,21 +1133,21 @@ export function GameTable({
               <div>
                 <span className="win-modal-kicker">HASIL PERTANDINGAN</span>
                 <h2>
-                  {!winner ? "Nyapih · Seri" : winner.id === playerId ? "Anda Menang!" : "Permainan Selesai"}
+                  {!winner ? "Nyapih · Seri" : spectator ? `${winner.name} Menang!` : winner.id === playerId ? "Anda Menang!" : "Permainan Selesai"}
                 </h2>
               </div>
               <div className="win-modal-header-actions">
-                <button type="button" className="win-play-again-btn" onClick={() => void handlePlayAgain()} disabled={rematchPending}>
+                {!spectator && <button type="button" className="win-play-again-btn" onClick={() => void handlePlayAgain()} disabled={rematchPending}>
                   {rematchPending ? "Menyiapkan…" : "Main lagi"}
-                </button>
-              <button type="button" className="win-modal-close" onClick={onLeave} aria-label="Tutup hasil dan kembali" title="Kembali ke meja" data-tooltip="Kembali ke meja">
+                </button>}
+              <button type="button" className="win-modal-close" onClick={spectator ? () => setResultHidden(true) : onLeave} aria-label={spectator ? "Tutup hasil dan lihat meja" : "Tutup hasil dan kembali"} title={spectator ? "Lihat meja" : "Kembali ke meja"} data-tooltip={spectator ? "Lihat meja" : "Kembali ke meja"}>
                 <XIcon size={20} aria-hidden="true" />
                 </button>
               </div>
             </header>
             {winner && <div className="winner-identity-card">
               <PlayerAvatar name={winner.name} {...seatAvatar(winner)} className="winner-identity-avatar" />
-              <div><span>{winner.id === playerId ? "KAMU MENANG" : "PEMENANG MEJA"}</span><strong>{winner.name}</strong><small>{publicState.result} · {publicState.result === "Ngandang" ? 2 : 1} poin</small></div>
+              <div><span>{winner.id === playerId && !spectator ? "KAMU MENANG" : "PEMENANG MEJA"}</span><strong>{winner.name}</strong><small>{publicState.result} · {publicState.result === "Ngandang" ? 2 : 1} poin</small></div>
               <CrownIcon className="winner-crown" size={30} weight="fill" aria-hidden="true" />
             </div>}
             <p>
@@ -1164,7 +1190,7 @@ export function GameTable({
                       <strong className="player-name-with-avatar">
                         <PlayerAvatar name={p.name} {...seatAvatar(p)} className="lobby-player-avatar" />
                         {p.name}
-                        {p.id === playerId ? " (Anda)" : ""}
+                        {p.id === playerId && !spectator ? " (Anda)" : ""}
                         {p.kind === "bot" && <RobotIcon size={15} weight="duotone" aria-label="Bot" />}
                         {isWinner && <CrownIcon size={15} weight="fill" aria-label="Pemenang" />}
                       </strong>
@@ -1209,14 +1235,16 @@ export function GameTable({
             </div>
 
             <div className="row win-modal-actions" style={{ justifyContent: "center", marginTop: 12 }}>
-              <button type="button" onClick={() => setShareOpen(true)}>Bagikan hasil</button>
-              <button type="button" className="secondary" onClick={onLeave}>Keluar</button>
+              {spectator
+                ? <button type="button" onClick={() => setResultHidden(true)}>Lihat meja</button>
+                : <button type="button" onClick={() => setShareOpen(true)}>Bagikan hasil</button>}
+              <button type="button" className="secondary" onClick={onLeave}>{spectator ? "Kembali" : "Keluar"}</button>
             </div>
           </div>
         </div>
       ))}
       {ended && shareOpen && <ShareSheet title="Bagikan hasil pertandingan" status={resultShare} onClose={() => setShareOpen(false)} />}
-      {ended && rematchInvite && (
+      {ended && !spectator && rematchInvite && (
         <div className="rematch-invite-overlay" role="dialog" aria-modal="true" aria-labelledby="rematch-invite-title">
           <div className="rematch-invite-card">
             <span className="win-modal-kicker">AJAKAN MAIN LAGI</span>
