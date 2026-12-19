@@ -37,6 +37,7 @@ import { rankOf } from "@ceki/shared";
 import { CardView } from "./CardView";
 import { PlayerAvatar } from "./PlayerAvatar";
 import { RankBadge } from "./RankBadge";
+import { RankUpOverlay, shouldCelebrate } from "./RankUpOverlay";
 import { seatAvatar } from "../lib/avatars";
 import { ShareSheet } from "./ShareSheet";
 import { SITE_URL, type ShareStatus } from "../lib/share";
@@ -544,6 +545,11 @@ export function GameTable({
       ))
     : null;
   const [shareOpen, setShareOpen] = useState(false);
+  // Promotion celebration, kept in state so it stays open until the player taps OK.
+  const [rankUp, setRankUp] = useState<RankMatchResult | null>(null);
+  useEffect(() => {
+    if (!spectator && rankResult && shouldCelebrate(rankResult)) setRankUp(rankResult);
+  }, [rankResult, spectator]);
   const meName = publicState.players.find((p) => p.id === playerId)?.name ?? "Aku";
   const resultShare = useMemo<ShareStatus>(() => {
     const iWon = winner?.id === playerId;
@@ -1154,7 +1160,7 @@ export function GameTable({
             </header>
             {winner && <div className="winner-identity-card">
               <PlayerAvatar name={winner.name} {...seatAvatar(winner)} className="winner-identity-avatar" />
-              <div><span>{winner.id === playerId && !spectator ? "KAMU MENANG" : "PEMENANG MEJA"}</span><strong>{winner.name}</strong><small>{publicState.result} · {publicState.result === "Ngandang" ? 2 : 1} poin</small></div>
+              <div><span>{winner.id === playerId && !spectator ? "KAMU MENANG" : "PEMENANG MEJA"}</span><strong className="name-with-rank"><span className="name-text">{winner.name}</span><RankBadge rp={winner.rankRp} compact /></strong><small>{publicState.result} · {publicState.result === "Ngandang" ? 2 : 1} poin</small></div>
               <CrownIcon className="winner-crown" size={30} weight="fill" aria-hidden="true" />
             </div>}
             <p>
@@ -1253,6 +1259,7 @@ export function GameTable({
           </div>
         </div>
       ))}
+      {ended && rankUp && !showingWinReveal && <RankUpOverlay result={rankUp} onClose={() => setRankUp(null)} />}
       {ended && shareOpen && <ShareSheet title="Bagikan hasil pertandingan" status={resultShare} onClose={() => setShareOpen(false)} />}
       {ended && !spectator && rematchInvite && (
         <div className="rematch-invite-overlay" role="dialog" aria-modal="true" aria-labelledby="rematch-invite-title">

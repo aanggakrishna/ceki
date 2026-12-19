@@ -831,3 +831,101 @@ a.rd-action-card { text-decoration: none; }
 .rd-store-balance > svg { flex: none; color: var(--rd-gold); }
 .rd-store-balance > div { display: grid; gap: 2px; }
 .rd-store-balance strong { color: var(--rd-cream); font: 700 1.9rem/1 var(--rd-numeric); }
+
+/* ── Ceki Kilat seats with rank ───────────────────────────── */
+.rd-kilat-seat { display: grid; justify-items: center; gap: 6px; }
+.rd-kilat-seat .rank-badge { margin-left: 0; }
+
+/* ── Promotion overlay: rings, old rank → new rank, then dialog ─ */
+.rank-emblem { display: flex; flex-direction: column; align-items: center; gap: 12px; }
+.rank-emblem-disc {
+  display: grid; place-items: center; width: 120px; height: 120px; border-radius: 50%;
+  border: 4px solid rgba(255, 255, 255, 0.28); color: #2a1a06;
+  background: radial-gradient(circle at 34% 28%, rgba(255, 255, 255, 0.6), transparent 46%), var(--tier);
+  box-shadow: 0 0 0 6px rgba(0, 0, 0, 0.25), 0 0 46px var(--tier-glow), inset 0 -10px 22px rgba(0, 0, 0, 0.25);
+}
+.rank-emblem strong { color: #fbf0cf; font: 700 1.45rem/1 var(--rd-serif, serif); letter-spacing: 0.02em; text-shadow: 0 2px 12px rgba(0, 0, 0, 0.6); white-space: nowrap; }
+
+.rank-up-overlay {
+  position: fixed; inset: 0; z-index: 1400; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 18px; padding: 20px; overflow: hidden;
+  background: radial-gradient(circle at 50% 42%, var(--tier-glow), rgba(2, 14, 8, 0.94) 58%);
+  backdrop-filter: blur(6px); animation: rank-up-fade 0.35s ease-out both;
+}
+.rank-up-stage { position: relative; width: 280px; height: 280px; flex: none; transition: translate 0.6s cubic-bezier(.2,.9,.25,1), scale 0.6s cubic-bezier(.2,.9,.25,1); }
+.rank-up-overlay.is-dialog .rank-up-stage { scale: 0.78; translate: 0 10px; }
+
+.rank-up-ring { position: absolute; border-radius: 50%; pointer-events: none; }
+.rank-up-ring.ring-a {
+  inset: 0;
+  background: conic-gradient(from 0deg, transparent 0 55%, var(--tier) 72%, #fff 76%, var(--tier) 80%, transparent 95%);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 7px), #000 calc(100% - 6px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 7px), #000 calc(100% - 6px));
+  animation: rank-up-spin 1.1s linear infinite;
+}
+.rank-up-ring.ring-b { inset: 22px; border: 2px dashed var(--tier); opacity: 0.7; animation: rank-up-spin 3.2s linear infinite reverse; }
+.rank-up-ring.ring-c { inset: 46px; border: 2px solid var(--tier); opacity: 0.45; animation: rank-up-pulse 1.1s ease-in-out infinite; }
+.rank-up-overlay.is-swap .ring-a, .rank-up-overlay.is-dialog .ring-a { animation-duration: 2.6s; }
+
+.rank-up-burst { position: absolute; inset: 0; pointer-events: none; }
+.rank-up-burst i {
+  position: absolute; left: 50%; top: 50%; width: 4px; height: 140px; margin: -140px 0 0 -2px;
+  transform-origin: 50% 100%; border-radius: 4px; opacity: 0; scale: 1 0.2;
+  background: linear-gradient(to top, transparent 40%, var(--tier) 75%, #fff);
+}
+.rank-up-overlay.is-swap .rank-up-burst i { animation: rank-up-ray 1.1s cubic-bezier(.15,.8,.3,1) 0.25s both; }
+.rank-up-stage::after {
+  content: ""; position: absolute; inset: 30px; border-radius: 50%; opacity: 0; pointer-events: none;
+  background: radial-gradient(circle, #fff 0, var(--tier) 35%, transparent 70%);
+}
+.rank-up-overlay.is-swap .rank-up-stage::after { animation: rank-up-flash 0.7s ease-out 0.2s both; }
+
+.rank-up-old, .rank-up-new { position: absolute; left: 50%; top: 50%; translate: -50% -60px; }
+.rank-up-old { animation: rank-up-charge 1.4s ease-in both; }
+.rank-up-new { opacity: 0; scale: 0.3; }
+.rank-up-overlay.is-swap .rank-up-old, .rank-up-overlay.is-dialog .rank-up-old { animation: rank-up-old-out 0.45s ease-in both; }
+.rank-up-overlay.is-swap .rank-up-new { animation: rank-up-new-in 0.95s cubic-bezier(.18,1.55,.4,1) 0.28s both; }
+.rank-up-overlay.is-dialog .rank-up-new { opacity: 1; scale: 1; }
+
+.rank-up-kicker {
+  color: var(--tier); font: 800 clamp(1.6rem, 7vw, 2.4rem)/1 var(--rd-serif, serif); text-transform: uppercase;
+  letter-spacing: 0.08em; text-shadow: 0 0 22px var(--tier-glow); opacity: 0;
+}
+.rank-up-overlay.is-swap .rank-up-kicker { animation: rank-up-kicker 0.8s cubic-bezier(.2,1.4,.4,1) 0.5s both; }
+.rank-up-overlay.is-dialog .rank-up-kicker { opacity: 1; }
+
+.rank-up-dialog {
+  width: min(360px, 100%); padding: 20px 20px 18px; text-align: center;
+  border: 1px solid var(--tier); border-radius: 18px; background: linear-gradient(160deg, #173f2c, #0a2619 75%);
+  box-shadow: 0 0 34px var(--tier-glow), 0 18px 50px rgba(0, 0, 0, 0.55); color: #f7ecd0;
+  animation: rank-up-dialog 0.5s cubic-bezier(.2,1.2,.3,1) both;
+}
+.rank-up-dialog h2 { margin: 6px 0 8px; color: #f6d787; font: 700 1.35rem/1.25 var(--rd-serif, serif); }
+.rank-up-dialog p { margin: 0 0 16px; color: #c9d4c3; font-size: 0.9rem; line-height: 1.45; }
+.rank-up-dialog button { min-width: 140px; }
+
+@keyframes rank-up-fade { from { opacity: 0; } }
+@keyframes rank-up-spin { to { rotate: 360deg; } }
+@keyframes rank-up-pulse { 50% { scale: 1.08; opacity: 0.8; } }
+@keyframes rank-up-charge {
+  0% { opacity: 0; scale: 0.6; }
+  25% { opacity: 1; scale: 1; }
+  70% { scale: 1; filter: brightness(1); }
+  85% { scale: 0.96; rotate: -3deg; filter: brightness(1.3); }
+  100% { scale: 1.02; rotate: 3deg; filter: brightness(1.6); }
+}
+@keyframes rank-up-old-out { to { opacity: 0; scale: 1.5; filter: blur(8px) brightness(2); } }
+@keyframes rank-up-new-in {
+  0% { opacity: 0; scale: 0.3; rotate: -25deg; }
+  60% { opacity: 1; }
+  100% { opacity: 1; scale: 1; rotate: 0deg; }
+}
+@keyframes rank-up-ray { 0% { opacity: 0; scale: 1 0.2; } 30% { opacity: 1; } 100% { opacity: 0; scale: 1 1.25; } }
+@keyframes rank-up-flash { 0% { opacity: 0; scale: 0.4; } 30% { opacity: 0.95; } 100% { opacity: 0; scale: 1.6; } }
+@keyframes rank-up-kicker { 0% { opacity: 0; scale: 0.6; letter-spacing: 0.4em; } 100% { opacity: 1; scale: 1; letter-spacing: 0.08em; } }
+@keyframes rank-up-dialog { from { opacity: 0; translate: 0 28px; scale: 0.94; } }
+@media (prefers-reduced-motion: reduce) {
+  .rank-up-overlay, .rank-up-overlay * { animation: none !important; transition: none !important; }
+  .rank-up-overlay .rank-up-old { opacity: 0; }
+  .rank-up-overlay .rank-up-new, .rank-up-overlay .rank-up-kicker { opacity: 1; scale: 1; }
+}

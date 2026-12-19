@@ -608,7 +608,10 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
           <p className="rd-kilat-copy">Menyiapkan meja lima pemain untukmu.</p>
           <span className={`rd-status-pill ${online.connected ? "is-on" : ""}`} role="status"><i />{ps.players.length} dari 5 kursi terisi</span>
           <div className="rd-kilat-seats">
-            {ps.players.map((p) => <PlayerAvatar key={p.id} name={p.name} {...seatAvatar(p)} className="rd-seat-avatar" />)}
+            {ps.players.map((p) => <span key={p.id} className="rd-kilat-seat">
+              <PlayerAvatar name={p.name} {...seatAvatar(p)} className="rd-seat-avatar" />
+              <RankBadge rp={p.rankRp} compact />
+            </span>)}
             {Array.from({ length: emptySeats }, (_, i) => <span key={i} className="rd-seat-empty" aria-hidden="true"><UserIcon size={22} /></span>)}
           </div>
           <div className="rd-kilat-eta"><span>Perkiraan waktu tunggu</span><QuickMatchCountdown startedAt={ps.quickMatchStartedAt} /></div>
@@ -1170,7 +1173,10 @@ function QuickMatchIntro({ name, linked, connected, busy, error, onBack, onStart
       <p className="rd-kilat-copy">Cari lawan secara otomatis dan langsung main!</p>
       <span className={`rd-status-pill ${connected ? "is-on" : ""}`} role="status"><i />{connected ? "Siap mencarikan lawan…" : "Menghubungkan ke server…"}</span>
       <div className="rd-kilat-seats" aria-label="Kursi meja Ceki Kilat">
-        <PlayerAvatar name={name} avatar_style={avatar.style} avatar_seed={avatar.seed} frame={avatar.frame} rank_rp={avatar.rankRp} className="rd-seat-avatar" />
+        <span className="rd-kilat-seat">
+          <PlayerAvatar name={name} avatar_style={avatar.style} avatar_seed={avatar.seed} frame={avatar.frame} rank_rp={avatar.rankRp} className="rd-seat-avatar" />
+          <RankBadge rp={avatar.rankRp} compact />
+        </span>
         {[0, 1, 2].map((i) => <span key={i} className="rd-seat-empty" aria-hidden="true"><UserIcon size={22} /></span>)}
         <span className="rd-seat-empty is-more" aria-hidden="true">•••</span>
       </div>

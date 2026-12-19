@@ -60,6 +60,19 @@ export function rankOf(rawRp: number | null | undefined): RankInfo {
   };
 }
 
+/** Position on the ladder: Kepeng III = 0, Kepeng II = 1, … Raja Ceki = 15. */
+export function rankStep(rp: number | null | undefined): number {
+  const info = rankOf(rp);
+  const tierIndex = RANK_TIERS.findIndex((item) => item.id === info.tier);
+  return tierIndex * 3 + (info.division ? DIVISIONS.indexOf(info.division) : 0);
+}
+
+/** "tier" when the tier changed (Slaka → Mas), "division" for Mas III → Mas II, null when not promoted. */
+export function promotionOf(rpBefore: number | null | undefined, rpAfter: number | null | undefined): "tier" | "division" | null {
+  if (rpBefore == null || rpAfter == null || rankStep(rpAfter) <= rankStep(rpBefore)) return null;
+  return rankOf(rpBefore).tier === rankOf(rpAfter).tier ? "division" : "tier";
+}
+
 /** Starting RP next season: half the final RP, rounded down to that tier's floor. */
 export function softResetRp(rp: number): number {
   const half = Math.floor(Math.max(0, rp) / 2);
@@ -68,6 +81,8 @@ export function softResetRp(rp: number): number {
 
 /** Result of one finished online match for one player, sent by the server. */
 export type RankMatchResult = {
+  /** Match this result belongs to, so a promotion is celebrated only once. */
+  matchId?: string | null;
   ranked: boolean;
   outcome: "Ngandang" | "Ngambah" | "Kalah" | "Nyapih";
   delta: number;
