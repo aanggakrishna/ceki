@@ -1,124 +1,102 @@
-import { useEffect, useState, type FormEvent } from "react";
-import { CARD_DEFS, cardImagePath } from "@ceki/shared";
+import { useCallback, useEffect, useState } from "react";
+import type { Session } from "@supabase/supabase-js";
+import { ChartBarIcon, DatabaseIcon, GearSixIcon, SignOutIcon, TrophyIcon, UsersIcon } from "@phosphor-icons/react";
+import { supabase } from "./lib/supabase";
+import { rpc } from "./admin/api";
+import { DashboardTab } from "./admin/DashboardTab";
+import { UsersTab } from "./admin/UsersTab";
+import { SettingsTab } from "./admin/SettingsTab";
+import { MasterDataTab } from "./admin/MasterDataTab";
+import { SeasonsTab } from "./admin/SeasonsTab";
 import "./admin.css";
 
-interface Dashboard {
-  names: Record<string, string>;
-  revision: number;
-  totals: Record<string, number>;
-}
+type Tab = "dashboard" | "users" | "settings" | "master" | "seasons";
+const TABS: { id: Tab; label: string; Icon: typeof UsersIcon }[] = [
+  { id: "dashboard", label: "Dashboard", Icon: ChartBarIcon },
+  { id: "users", label: "Pengguna", Icon: UsersIcon },
+  { id: "settings", label: "Setting", Icon: GearSixIcon },
+  { id: "master", label: "Master Data", Icon: DatabaseIcon },
+  { id: "seasons", label: "Musim", Icon: TrophyIcon },
+];
+type Gate = "loading" | "signed-out" | "not-admin" | "ready" | "unavailable";
 
+/** /admin: Google accounts listed in admin_users (migration 0013) only. */
 export default function Admin() {
-  const [data, setData] = useState<Dashboard | null>(null);
-  const [draft, setDraft] = useState<Record<string,string>>({});
-  const [cards, setCards] = useState(false);
+  const [gate, setGate] = useState<Gate>("loading");
+  const [session, setSession] = useState<Session | null>(null);
+  const [tab, setTab] = useState<Tab>(() => (new URLSearchParams(location.search).get("tab") as Tab) || "dashboard");
   const [message, setMessage] = useState("");
-  const [busy, setBusy] = useState(false);
 
-  async function request(path: string, method = "GET", body?: unknown) {
-    const res = await fetch("/api/admin/" + path, {
-      method, headers: { "X-Ceki-Admin": "1", "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    });
-    if (res.status === 401) {
-      setData(null);
-      throw Error(path === "login" ? "Nama atau kata sandi salah." : "Silakan masuk.");
+  const check = useCallback(async (next: Session | null) => {
+    setSession(next);
+    if (!supabase) { setGate("unavailable"); return; }
+    if (!next || next.user.is_anonymous) { setGate("signed-out"); return; }
+    try {
+      setGate(await rpc<boolean>("ceki_is_admin") ? "ready" : "not-admin");
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Tidak bisa memeriksa akun.");
+      setGate("not-admin");
     }
-    if (res.status === 429) throw Error("Terlalu banyak percobaan. Coba lagi dalam satu menit.");
-    if (res.status === 409) throw Error("Nama di server sudah berubah. Muat ulang sebelum menyimpan.");
-    if (!res.ok) throw Error("Permintaan gagal. Periksa data dan koneksi.");
-    return res.status === 204 ? null : res.json();
-  }
+  }, []);
 
-  async function run(task: () => Promise<void>) {
-    setBusy(true);
-    setMessage("");
-    try { await task(); }
-    catch (e) { setMessage(e instanceof Error ? e.message : "Gagal terhubung."); }
-    finally { setBusy(false); }
-  }
-
-  async function load() {
-    const result: Dashboard = await request("dashboard");
-    setData(result);
-    setDraft(result.names);
-  }
-  useEffect(() => { void run(load); }, []);
-
-  function login(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const fields = Object.fromEntries(new FormData(event.currentTarget));
-    void run(async () => {
-      await request("login", "POST", fields);
-      await load();
+  useEffect(() => {
+    if (!supabase) { setGate("unavailable"); return; }
+    void supabase.auth.getSession().then(({ data }) => check(data.session));
+    const { data } = supabase.auth.onAuthStateChange((event, next) => {
+      if (event === "SIGNED_IN" || event === "SIGNED_OUT") window.setTimeout(() => void check(next), 0);
     });
-  }
+    return () => data.subscription.unsubscribe();
+  }, [check]);
 
-  if (!data) return <main className="admin login">
-    <form onSubmit={login}>
-      <small>CEKI BALI</small><h1>Masuk admin</h1>
-      <label>Nama pengguna<input name="username" autoComplete="username" required /></label>
-      <label>Kata sandi<input name="password" type="password" autoComplete="current-password" required /></label>
-      <button disabled={busy}>Masuk</button>
-      <p role="status">{message}</p>
+  const selectTab = (next: Tab) => {
+    setTab(next);
+    const url = new URL(location.href);
+    url.searchParams.set("tab", next);
+    history.replaceState(null, "", url);
+  };
+  const signIn = async () => {
+    setMessage("");
+    const { error } = await supabase!.auth.signInWithOAuth({ provider: "google", options: { redirectTo: `${location.origin}/admin` } });
+    if (error) setMessage(error.message);
+  };
+  const signOut = async () => { await supabase?.auth.signOut(); setGate("signed-out"); };
+
+  if (gate !== "ready") return <main className="admin admin-gate">
+    <section>
+      <small>CEKI BALI / ADMIN</small>
+      <h1>Masuk admin</h1>
+      {gate === "loading" && <p>Memeriksa akun…</p>}
+      {gate === "unavailable" && <p>Supabase belum dikonfigurasi untuk aplikasi ini.</p>}
+      {gate === "signed-out" && <>
+        <p>Masuk dengan akun Google admin.</p>
+        <button type="button" onClick={() => void signIn()}>Masuk dengan Google</button>
+      </>}
+      {gate === "not-admin" && <>
+        <p>Akun <strong>{session?.user.email ?? "ini"}</strong> bukan admin. Masuk dengan akun Google admin.</p>
+        <div className="admin-row">
+          <button type="button" onClick={() => void signIn()}>Ganti akun Google</button>
+          <button type="button" className="secondary" onClick={() => void signOut()}>Keluar</button>
+        </div>
+      </>}
+      {message && <p role="status" className="admin-error">{message}</p>}
       <a href="/">Kembali ke permainan</a>
-    </form>
+    </section>
   </main>;
 
-  const t = data.totals;
-  const metrics = {
-    "Pertandingan dimulai": t.online + t.offline,
-    "Pemain unik": t.unique,
-    "Meja online dibuat": t.rooms,
-    "Main online": t.online,
-    "Lawan bot": t.offline,
-    "Ronde online selesai": t.finished,
-    "Meja sedang bermain": t.active,
-  };
-  const changed = CARD_DEFS.filter(c => draft[c.id].trim() !== data.names[c.id]).length;
-  function save(e: FormEvent) {
-    e.preventDefault();
-    void run(async () => {
-      const result = await request("cards", "PUT", { names: draft, revision: data?.revision });
-      setData(old => old && { ...old, ...result });
-      setDraft(result.names);
-      setMessage("Nama kartu tersimpan untuk semua pemain.");
-    });
-  }
-
   return <main className="admin">
-    <header><small>CEKI BALI / ADMIN</small>
-      <button className="secondary" disabled={busy} onClick={() => void run(async () => {
-        await request("logout", "POST"); setData(null); setDraft({}); setCards(false);
-      })}>Keluar</button>
+    <header className="admin-top">
+      <div><small>CEKI BALI / ADMIN</small><span className="admin-user">{session?.user.email}</span></div>
+      <button type="button" className="secondary" onClick={() => void signOut()}><SignOutIcon size={16} aria-hidden="true" />Keluar</button>
     </header>
-    <nav>{["Dashboard","Master kartu"].map((label,i) =>
-      <button key={label} disabled={busy} aria-pressed={cards === Boolean(i)}
-        onClick={() => { setCards(Boolean(i)); setMessage(""); }}>{label}</button>)}</nav>
-    {!cards ? <>
-      <header><h1>Aktivitas meja</h1>
-        <button className="secondary" disabled={busy} onClick={() => void run(async () => {
-          const result = await request("dashboard");
-          setData({ ...data, totals: result.totals });
-        })}>Perbarui</button>
-      </header>
-      <p role="status">{message}</p>
-      <dl>{Object.entries(metrics).map(([label,n]) =>
-        <div key={label}><dt>{label}</dt><dd>{n.toLocaleString("id-ID")}</dd></div>)}</dl>
-      <p>Sejak pencatatan dimulai. Pemain unik dihitung dari ID browser yang bermain. Ronde bot tercatat jika perangkat terhubung saat mulai.</p>
-    </> : <form onSubmit={save}>
-      <h1>Nama kartu Bali</h1>
-      <p>Ubah beberapa nama, lalu simpan seluruh perubahan sekaligus.</p>
-      <div className="admin-list">{CARD_DEFS.map(c =>
-        <label key={c.id}>
-          <img src={cardImagePath(c.id)} alt="" width="32" height="69" />
-          <span>{c.names.international.primary}
-            <input required maxLength={32} pattern=".*\S.*" value={draft[c.id]} disabled={busy}
-              onChange={e => { setDraft({ ...draft, [c.id]: e.target.value }); setMessage(""); }} />
-          </span>
-        </label>)}</div>
-      <footer><span role="status">{message || changed + " perubahan"}</span>
-        <button disabled={busy || !changed}>Simpan semua</button></footer>
-    </form>}
+    <nav className="admin-tabs" aria-label="Menu admin">
+      {TABS.map(({ id, label, Icon }) => <button key={id} type="button" aria-pressed={tab === id} onClick={() => selectTab(id)}>
+        <Icon size={17} aria-hidden="true" />{label}
+      </button>)}
+    </nav>
+    {tab === "dashboard" && <DashboardTab />}
+    {tab === "users" && <UsersTab />}
+    {tab === "settings" && <SettingsTab />}
+    {tab === "master" && <MasterDataTab />}
+    {tab === "seasons" && <SeasonsTab />}
   </main>;
 }

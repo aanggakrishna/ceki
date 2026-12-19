@@ -46,6 +46,7 @@ export function tierName(tier: string): string {
 export function frameLabel(frame: FrameCode): string {
   if (frame === "rank") return "Ikuti rank";
   if (frame === "none") return "Tanpa bingkai";
+  if (frame.startsWith("shop-")) return "Bingkai Store";
   const match = SEASON_FRAME.exec(frame);
   if (!match) return frame;
   const kind = match[2]!;

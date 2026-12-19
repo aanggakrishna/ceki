@@ -38,6 +38,7 @@ import { CardView } from "./CardView";
 import { PlayerAvatar } from "./PlayerAvatar";
 import { RankBadge } from "./RankBadge";
 import { RankUpOverlay, shouldCelebrate } from "./RankUpOverlay";
+import { usePublicSettings, type PublicSettings } from "../lib/publicSettings";
 import { seatAvatar } from "../lib/avatars";
 import { ShareSheet } from "./ShareSheet";
 import { SITE_URL, type ShareStatus } from "../lib/share";
@@ -1328,17 +1329,20 @@ function MeldGroupView({
   );
 }
 
-const RANK_REASON_LABEL: Record<string, string> = {
-  first_win: "Menang pertama hari ini ×2",
-  loss_protected: "Kalah tanpa potongan di Kepeng dan Slaka",
-  mecari: "+2 sempat Mecari",
-  nyaga: "+2 sempat Nyaga",
-  repeat_opponents: "Lawan sama lebih dari 5× hari ini: poin dibagi dua",
-  left: "−1 terputus lebih dari 2 menit",
-};
+function rankReasonLabels(rules: PublicSettings): Record<string, string> {
+  return {
+    first_win: `Menang pertama hari ini ×${rules.rp_first_win_multiplier}`,
+    loss_protected: "Kalah tanpa potongan RP di rank ini",
+    mecari: `+${rules.rp_mecari_bonus} sempat Mecari`,
+    nyaga: `+${rules.rp_nyaga_bonus} sempat Nyaga`,
+    repeat_opponents: `Lawan sama lebih dari ${rules.rp_repeat_limit}× hari ini: poin dibagi dua`,
+    left: `−${rules.rp_leave_penalty} terputus lebih dari ${Math.round(rules.leave_penalty_after_sec / 60)} menit`,
+  };
+}
 
 /** "+40 RP · Mas II → Mas I" on the result screen. */
 function RankResultBanner({ result }: { result: RankMatchResult }) {
+  const labels = rankReasonLabels(usePublicSettings());
   if (!result.ranked) {
     if (result.reasons.includes("legacy")) return null;
     return <div className="rank-result is-unranked" role="status">
@@ -1351,7 +1355,7 @@ function RankResultBanner({ result }: { result: RankMatchResult }) {
   const after = rankOf(result.rpAfter ?? 0);
   const changed = before.label !== after.label;
   const tone = result.delta > 0 ? "is-up" : result.delta < 0 ? "is-down" : "is-flat";
-  const notes = result.reasons.map((reason) => RANK_REASON_LABEL[reason]).filter(Boolean);
+  const notes = result.reasons.map((reason) => labels[reason]).filter(Boolean);
   return <div className={`rank-result ${tone}`} role="status">
     <strong className="rank-result-delta">{result.delta > 0 ? "+" : ""}{result.delta} RP</strong>
     <span className="rank-result-tier">

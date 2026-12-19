@@ -19,6 +19,8 @@ import {
   verifySupabaseAccessToken,
 } from "./supabase.js";
 import { firebaseWebConfig, startPushRelay } from "./push.js";
+import { gameSettings, startSettingsRefresh } from "./settings.js";
+import { STORAGE_DIR, STORAGE_URL_PREFIX, storageRoutes } from "./storage.js";
 import {
   addPlayer,
   anonymizeReplay,
@@ -44,17 +46,9 @@ import {
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT ?? 3001);
 const LOBBY_CHANNEL = "lobby";
-const TABLE_ACTION_COOLDOWN_MS = 12_000;
-/**
- * How long a player who drops (app minimized, screen locked, weak signal) keeps
- * their seat in a waiting or finished room before it is released.
- */
-const DISCONNECT_GRACE_MS = Math.max(10_000, Number(process.env.CEKI_DISCONNECT_GRACE_MS) || 5 * 60_000);
-/**
- * A player counts as having left a game (−1 Poin Rank) only after being
- * disconnected for this long in total during that game. Short signal drops are free.
- */
-const LEAVE_PENALTY_AFTER_MS = Math.max(30_000, Number(process.env.CEKI_LEAVE_PENALTY_AFTER_MS) || 2 * 60_000);
+// Timers and bot pacing come from /admin settings (see settings.ts):
+// - disconnectGraceMs: how long a dropped player keeps their seat in a waiting or finished room;
+// - leavePenaltyAfterMs: total offline time in a game before it counts as leaving.
 
 interface Room {
   code: string;
@@ -90,11 +84,10 @@ const reactionCooldownBySocket = new Map<string, number>();
 const friendsWatchRoom = (userId: string) => `friends-watch:${userId}`;
 const friendsUserRoom = (userId: string) => `friends-user:${userId}`;
 
-// Same pacing as offline bots so online clients can animate each step.
-const BOT_THINK_MS = 900;
-const BOT_BETWEEN_ACTIONS_MS = 1100;
-const QUICK_MATCH_WAIT_MS = 120_000;
-const QUICK_MATCH_NAMES = ["Wayan Sari", "Made Satria", "Ayu Purnami", "Komang Dwi", "Ketut Mahendra", "Kadek Pradnyana", "Putu Lestari", "Gede Pramana", "Ni Luh Cempaka", "Nyoman Arta", "Luh Sekar", "I Made Surya"];
+/** Quick-match wait of this room: fixed when the room opens, so a settings change never moves a running countdown. */
+function quickMatchWaitMs(state: FullGameState): number {
+  return state.quickMatchWaitMs ?? gameSettings.quickMatchWaitMs();
+}
 
 function humanCount(state: FullGameState): number {
   return state.players.filter((p) => p.kind === "human").length;
@@ -198,7 +191,7 @@ function spectateKind(state: FullGameState): "public" | "quick" | null {
 
 /**
  * Games that spectators can watch while they are played. Spectators only see
- * moves older than SPECTATE_DELAY_MS, so watching cannot help a player at the table.
+ * moves older than gameSettings.spectateDelayMs(), so watching cannot help a player at the table.
  */
 type LiveGame = {
   code: string;
@@ -212,8 +205,6 @@ type LiveGame = {
   actions: ReplayAction[];
   endedAt: number | null;
 };
-/** One minute by default; never shorter than 10 seconds. */
-const SPECTATE_DELAY_MS = Math.max(10_000, Number(process.env.CEKI_SPECTATE_DELAY_MS) || 60_000);
 const liveGames = new Map<string, LiveGame>();
 
 function registerLiveGame(room: Room): void {
@@ -237,12 +228,12 @@ function finishLiveGame(code: string): void {
   const live = liveGames.get(code);
   if (!live || live.endedAt != null) return;
   live.endedAt = Date.now();
-  setTimeout(() => { if (liveGames.get(code) === live) liveGames.delete(code); }, SPECTATE_DELAY_MS + 3 * 60_000);
+  setTimeout(() => { if (liveGames.get(code) === live) liveGames.delete(code); }, gameSettings.spectateDelayMs() + 3 * 60_000);
 }
 
 /** Number of recorded moves that are already older than the spectator delay. */
 function visibleMoveCount(live: LiveGame, now: number): number {
-  const cutoff = now - live.startedAt - SPECTATE_DELAY_MS;
+  const cutoff = now - live.startedAt - gameSettings.spectateDelayMs();
   const index = live.actions.findIndex((action) => action.at > cutoff);
   return index === -1 ? live.actions.length : index;
 }
@@ -288,9 +279,9 @@ function scheduleBot(io: Server, room: Room): void {
     return;
   }
   const step = `${s.currentSeat}:${s.phase}`;
-  const pace = s.phase === "turn_choose_source" ? BOT_THINK_MS : BOT_BETWEEN_ACTIONS_MS;
+  const pace = s.phase === "turn_choose_source" ? gameSettings.botThinkMs() : gameSettings.botBetweenActionsMs();
   // The engine rejects moves until the deal and arrange phase is over.
-  const delay = Math.max(pace, (s.readyAt ?? 0) - Date.now() + BOT_THINK_MS);
+  const delay = Math.max(pace, (s.readyAt ?? 0) - Date.now() + gameSettings.botThinkMs());
   room.botTimer = setTimeout(() => {
     room.botTimer = null;
     const st = room.state;
@@ -359,7 +350,7 @@ function startQuickMatch(io: Server, room: Room): void {
   clearQuickMatchTimer(room);
   const taken = new Set(room.state.players.map((p) => p.name));
   while (room.state.players.length < 5) {
-    const candidates = QUICK_MATCH_NAMES.filter((name) => !taken.has(name));
+    const candidates = gameSettings.botNames().filter((name) => !taken.has(name));
     const name = candidates[Math.floor(Math.random() * candidates.length)] ?? `Putu ${Math.floor(100 + Math.random() * 900)}`;
     taken.add(name);
     const id = `bot:${room.code}:quick:${room.state.players.length}`;
@@ -521,7 +512,7 @@ function recordFinishedRoom(room: Room): void {
   const matchId = room.state.matchId ?? null;
   const endedAt = Date.now();
   const leftIds = new Set(room.state.players
-    .filter((player) => player.kind === "human" && offlineMsDuringGame(room.state, player.id, endedAt) >= LEAVE_PENALTY_AFTER_MS)
+    .filter((player) => player.kind === "human" && offlineMsDuringGame(room.state, player.id, endedAt) >= gameSettings.leavePenaltyAfterMs())
     .map((player) => player.id));
   void recordOnlineMatch(matchId, room.code, room.state, leftIds).then((results) => {
     if (!results.size || rooms.get(room.code) !== room || room.state.matchId !== (matchId ?? undefined)) return;
@@ -603,6 +594,7 @@ app.post("/api/profile/ensure", async (req, res) => {
 });
 
 app.use("/admin", (_req, res, next) => { res.set("X-Robots-Tag", "noindex"); next(); });
+app.use(STORAGE_URL_PREFIX, storageRoutes());
 const clientDist = join(__dirname, "../../client/dist");
 app.get("/api/runtime-config", (_req, res) => {
   const supabaseUrl = process.env.VITE_SUPABASE_URL?.trim() || process.env.SUPABASE_URL?.trim() || "";
@@ -761,9 +753,9 @@ io.on("connection", (socket) => {
         kind: live.kind,
         playerNames: live.playerNames,
         startedAt: live.startedAt,
-        watchableAt: live.startedAt + SPECTATE_DELAY_MS,
+        watchableAt: live.startedAt + gameSettings.spectateDelayMs(),
       }));
-    ack?.({ ok: true, serverNow: now, delayMs: SPECTATE_DELAY_MS, games });
+    ack?.({ ok: true, serverNow: now, delayMs: gameSettings.spectateDelayMs(), games });
   });
 
   /**
@@ -777,8 +769,8 @@ io.on("connection", (socket) => {
     const userId = socket.data.userId as string | undefined;
     if (userId && live.playerIds.has(userId)) return ack?.({ ok: false, error: "Kamu sedang bermain di meja ini." });
     const now = Date.now();
-    if (now < live.startedAt + SPECTATE_DELAY_MS) {
-      return ack?.({ ok: false, error: "Permainan bisa ditonton 1 menit setelah dimulai.", watchableAt: live.startedAt + SPECTATE_DELAY_MS, serverNow: now });
+    if (now < live.startedAt + gameSettings.spectateDelayMs()) {
+      return ack?.({ ok: false, error: `Permainan bisa ditonton ${Math.round(gameSettings.spectateDelayMs() / 1000)} detik setelah dimulai.`, watchableAt: live.startedAt + gameSettings.spectateDelayMs(), serverNow: now });
     }
     const visible = visibleMoveCount(live, now);
     const from = Math.min(visible, Math.max(0, Math.floor(Number(payload?.from) || 0)));
@@ -786,7 +778,7 @@ io.on("connection", (socket) => {
     ack?.({
       ok: true,
       serverNow: now,
-      delayMs: SPECTATE_DELAY_MS,
+      delayMs: gameSettings.spectateDelayMs(),
       roomName: live.roomName,
       kind: live.kind,
       playerNames: live.playerNames,
@@ -814,10 +806,11 @@ io.on("connection", (socket) => {
       const code = makeCode();
       const state = createLobbyState({ ownerId: playerId, ownerName: name, maxPlayers: 5, roomCode: code, roomName: "Ceki Kilat", visibility: "private" });
       state.quickMatchStartedAt = Date.now();
+      state.quickMatchWaitMs = gameSettings.quickMatchWaitMs();
       room = { code, state, sockets: new Map(), turnTimer: null, timerSeat: null, timerPhase: null, pauseTimer: null, startTimer: null, startDeadlineAt: null, tableActionCooldownUntil: 0 };
       rooms.set(code, room);
       count("rooms");
-      room.quickMatchTimer = setTimeout(() => startQuickMatch(io, room!), QUICK_MATCH_WAIT_MS);
+      room.quickMatchTimer = setTimeout(() => startQuickMatch(io, room!), quickMatchWaitMs(state));
     } else {
       const added = addHumanToLobby(room, { id: playerId, name });
       if (!added.ok) return ack?.({ ok: false, error: added.error });
@@ -1230,7 +1223,7 @@ io.on("connection", (socket) => {
     const playerId = room.sockets.get(socket.id)!;
     const player = room.state.players.find((item) => item.id === playerId);
     if (!player) return ack?.({ ok: false, error: "Pemain tidak ditemukan di meja." });
-    room.tableActionCooldownUntil = now + TABLE_ACTION_COOLDOWN_MS;
+    room.tableActionCooldownUntil = now + gameSettings.tableActionCooldownMs();
     io.to(room.code).emit("game:table-action-notice", {
       id: `${now}-${Math.random().toString(36).slice(2, 8)}`,
       kind: payload.kind,
@@ -1484,7 +1477,7 @@ function scheduleSeatRelease(io: Server, room: Room, playerId: string): void {
       emitRoom(io, room);
     }
     broadcastLobby(io);
-  }, DISCONNECT_GRACE_MS));
+  }, gameSettings.disconnectGraceMs()));
 }
 
 function leaveCurrentRoom(
@@ -1563,7 +1556,7 @@ async function startServer(): Promise<void> {
     rooms.set(room.code, room);
     if (room.replay) registerLiveGame(room);
     if (room.state.phase === "waiting" && room.state.quickMatchStartedAt) {
-      const remaining = room.state.quickMatchStartedAt + QUICK_MATCH_WAIT_MS - Date.now();
+      const remaining = room.state.quickMatchStartedAt + quickMatchWaitMs(room.state) - Date.now();
       if (remaining <= 0) startQuickMatch(io, room);
       else room.quickMatchTimer = setTimeout(() => startQuickMatch(io, room), remaining);
     }
@@ -1577,13 +1570,14 @@ async function startServer(): Promise<void> {
     }
   }
   startPushRelay();
+  startSettingsRefresh();
   // Closes the season that ended (archive + rewards) and opens the new quarter,
   // even when nobody finishes a match right after midnight Bali time.
   const rollSeason = () => void ensureCurrentSeason().catch((error: unknown) => console.error(error));
   rollSeason();
   setInterval(rollSeason, 60 * 60_000).unref();
   httpServer.listen(PORT, "0.0.0.0", () => {
-    console.log(`Ceki server on http://0.0.0.0:${PORT}`);
+    console.log(`Ceki server on http://0.0.0.0:${PORT} · uploads in ${STORAGE_DIR}`);
   });
 }
 

@@ -563,6 +563,7 @@ export function toPublicState(state: FullGameState): PublicGameState {
     dealStartedAt: state.dealStartedAt,
     readyAt: state.readyAt,
     quickMatchStartedAt: state.quickMatchStartedAt,
+    quickMatchWaitMs: state.quickMatchWaitMs,
     players: state.players.map((p) => ({
       id: p.id,
       name: p.name,

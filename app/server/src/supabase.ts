@@ -168,6 +168,14 @@ export async function recordOnlineMatch(
   return results;
 }
 
+/** True when the account signed in with a Google identity listed in admin_users. */
+export async function isAdminUser(userId: string): Promise<boolean> {
+  if (!supabaseAdmin) return false;
+  const { data, error } = await supabaseAdmin.rpc("ceki_is_admin_user", { p_user: userId });
+  if (error) throw new Error(`Supabase admin check failed: ${error.message}`);
+  return data === true;
+}
+
 /** Close ended seasons and open the current one. Safe to call often. */
 export async function ensureCurrentSeason(): Promise<void> {
   if (!supabaseAdmin) return;

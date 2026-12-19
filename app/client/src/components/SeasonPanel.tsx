@@ -6,6 +6,7 @@ import { formatBaliDate, lastDayOf, timeLeftLabel } from "../lib/season";
 import { frameLabel, tierName } from "../lib/frames";
 import { PlayerAvatar } from "./PlayerAvatar";
 import { RankBadge } from "./RankBadge";
+import { usePublicSettings } from "../lib/publicSettings";
 
 export type MyRank = {
   season_id: number | null; season_name: string; starts_at: string; ends_at: string;
@@ -38,6 +39,7 @@ export function SeasonPanel({ rank, frames, avatar, name, onFrameChange, onNotic
   onNotice: (message: string) => void;
 }) {
   const [history, setHistory] = useState<SeasonResult[] | null>(null);
+  const rules = usePublicSettings();
   const [saving, setSaving] = useState<string | null>(null);
 
   useEffect(() => {
@@ -96,12 +98,12 @@ export function SeasonPanel({ rank, frames, avatar, name, onFrameChange, onNotic
     <details className="rd-card rank-rules">
       <summary>Cara menghitung Poin Rank</summary>
       <ul>
-        <li>Menang Ngambah: +10 RP per lawan manusia. Ngandang: +15 RP per lawan.</li>
-        <li>Menang pertama setiap hari: RP dikali 2.</li>
-        <li>Nyapih (seri): +2 RP.</li>
-        <li>Kalah: −8 RP. Di Kepeng dan Slaka kalah tidak mengurangi RP. Sempat Mecari atau Nyaga: +2 masing-masing.</li>
-        <li>Keluar atau terputus lebih dari 2 menit selama pertandingan: −1 RP. Putus sinyal sebentar tidak dihitung.</li>
-        <li>Lawan bot dan akun tamu tidak dihitung. Lebih dari 5× melawan kelompok yang sama dalam sehari: RP dibagi dua.</li>
+        <li>Menang Ngambah: +{rules.rp_win_per_opponent} RP per lawan manusia. Ngandang: +{rules.rp_ngandang_per_opponent} RP per lawan.</li>
+        {rules.rp_first_win_multiplier > 1 && <li>Menang pertama setiap hari: RP dikali {rules.rp_first_win_multiplier}.</li>}
+        <li>Nyapih (seri): +{rules.rp_draw} RP.</li>
+        <li>Kalah: −{rules.rp_loss} RP. Di bawah {rankOf(rules.rp_loss_protected_below).label} kalah tidak mengurangi RP. Sempat Mecari: +{rules.rp_mecari_bonus}, Nyaga: +{rules.rp_nyaga_bonus}.</li>
+        <li>Keluar atau terputus lebih dari {Math.round(rules.leave_penalty_after_sec / 60)} menit selama pertandingan: −{rules.rp_leave_penalty} RP. Putus sinyal sebentar tidak dihitung.</li>
+        <li>Lawan bot dan akun tamu tidak dihitung. Lebih dari {rules.rp_repeat_limit}× melawan kelompok yang sama dalam sehari: RP dibagi dua.</li>
         <li>Akhir musim: hasil disimpan, hadiah koin dan bingkai diberikan menurut rank tertinggi, lalu RP turun ke separuh.</li>
       </ul>
       <div className="rank-tier-list">{RANK_TIERS.map((tier) => <span key={tier.id}><RankBadge rp={tier.floor} /><small>{tier.floor.toLocaleString("id-ID")}+ RP · {tier.meaning}</small></span>)}</div>
@@ -113,7 +115,7 @@ export function SeasonPanel({ rank, frames, avatar, name, onFrameChange, onNotic
       onClick={() => void choose(frame.frame_code)} aria-pressed={frame.equipped}>
       <PlayerAvatar name={name} avatar_style={avatar.style} avatar_seed={avatar.seed} frame={frame.frame_code} rank_rp={rank?.rp ?? 0} className="frame-choice-avatar" />
       <strong>{frameLabel(frame.frame_code)}</strong>
-      <small>{frame.season_name ?? (frame.frame_code === "rank" ? "Berubah sesuai rank" : "Polos")}</small>
+      <small>{frame.season_name ?? (frame.frame_code === "rank" ? "Berubah sesuai rank" : frame.frame_code.startsWith("shop-") ? "Dari Store" : "Polos")}</small>
       {frame.equipped && <CheckIcon className="frame-choice-check" size={16} weight="bold" aria-label="Dipakai" />}
     </button>)}</div>
     <p className="rd-hint">Bingkai musim didapat dari hadiah akhir musim dan tetap jadi milikmu.</p>

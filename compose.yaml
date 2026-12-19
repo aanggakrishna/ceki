@@ -23,8 +23,12 @@ services:
       FIREBASE_APP_ID: ${FIREBASE_APP_ID:-}
       FIREBASE_VAPID_KEY: ${FIREBASE_VAPID_KEY:-}
       FIREBASE_SERVICE_ACCOUNT_JSON: ${FIREBASE_SERVICE_ACCOUNT_JSON:-}
+      # Uploaded store images are written here and served at /storage/….
+      CEKI_STORAGE_DIR: /var/www/html/storage
     volumes:
       - ceki-data:/data
+      # Host folder for uploads; override with CEKI_STORAGE_HOST_DIR (e.g. ./storage on a laptop).
+      - ${CEKI_STORAGE_HOST_DIR:-/var/www/html/storage}:/var/www/html/storage
     init: true
     restart: unless-stopped
 
