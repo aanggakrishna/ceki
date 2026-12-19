@@ -7,6 +7,7 @@ import type { RoomVisibility } from "@ceki/shared";
 import { AccountAccess } from "./components/AccountAccess";
 import { ProfileSetup } from "./components/ProfileSetup";
 import { PlayerAvatar } from "./components/PlayerAvatar";
+import { RankBadge } from "./components/RankBadge";
 import { ArrowClockwiseIcon, ArrowLeftIcon, ArrowRightIcon, BellIcon, BookOpenTextIcon, CardsThreeIcon, CaretRightIcon, ClipboardTextIcon, ClubIcon, FilmStripIcon, SignOutIcon, GlobeIcon, HouseIcon, LightningIcon, LockSimpleIcon, MagnifyingGlassIcon, RobotIcon, ShareNetworkIcon, SignInIcon, SlidersHorizontalIcon, SparkleIcon, TextboxIcon, UserIcon, UserPlusIcon, UsersIcon, UsersThreeIcon, XIcon, CopyIcon } from "@phosphor-icons/react";
 import { supabase } from "./lib/supabase";
 import type { GameInviteRow } from "./components/CommunityPage";
@@ -157,7 +158,7 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
         const { data, error } = await client.rpc("claim_daily_checkin");
         const reward = data?.[0];
         if (!error && reward?.claimed) {
-          setBrowserValue("ceki-daily-reward-notice", `Hadiah login harian +${reward.points_awarded} poin · streak ${reward.current_streak} hari.`);
+          setBrowserValue("ceki-daily-reward-notice", `Hadiah login harian +${reward.points_awarded} koin · streak ${reward.current_streak} hari.`);
         }
       }
       const { data: notifications } = await client.rpc("get_my_notifications");
@@ -540,6 +541,7 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
             return result;
           })}
           rematchInvite={online.rematchInvite}
+          rankResult={online.rankResult}
           onAcceptRematch={() => {
             void online.acceptRematch().then((result) => {
               if (result.ok && result.code) setRoomInUrl(result.code);
@@ -650,7 +652,7 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
               <li key={p.id} className="rd-list-item">
                 <PlayerAvatar name={p.name} {...seatAvatar(p)} className="rd-list-avatar" />
                 <div className="rd-list-text">
-                  <strong>{p.name}{p.id === online.playerId ? " (Anda)" : ""}</strong>
+                  <strong className="name-with-rank"><span className="name-text">{p.name}{p.id === online.playerId ? " (Anda)" : ""}</span><RankBadge rp={p.rankRp} compact /></strong>
                   <small>{p.id === ps.ownerId ? "Host" : p.kind === "bot" ? "Bot" : "Pemain"}{p.kind !== "bot" && p.connected === false ? " · terputus, kursi ditahan 5 menit" : ""}</small>
                 </div>
                 {p.kind === "bot" && isOwner && (
@@ -1150,18 +1152,7 @@ function QuickMatchIntro({ name, linked, connected, busy, error, onBack, onStart
   onStart: () => void;
   accountLayer: ReactNode;
 }) {
-  const [avatar, setAvatar] = useState<{ style?: string; seed?: string }>({});
-  useEffect(() => {
-    const client = supabase;
-    if (!client) return;
-    let alive = true;
-    void client.auth.getUser().then(async ({ data }) => {
-      if (!data.user) return;
-      const { data: profile } = await client.from("profiles").select("avatar_style,avatar_seed").eq("id", data.user.id).maybeSingle();
-      if (alive && profile) setAvatar({ style: profile.avatar_style ?? undefined, seed: profile.avatar_seed ?? undefined });
-    });
-    return () => { alive = false; };
-  }, []);
+  const avatar = useMyAvatar();
   return (
     <main className="rd-page rd-kilat">
       <RdHeader title="Ceki Kilat" onBack={onBack} />
@@ -1174,7 +1165,7 @@ function QuickMatchIntro({ name, linked, connected, busy, error, onBack, onStart
       <p className="rd-kilat-copy">Cari lawan secara otomatis dan langsung main!</p>
       <span className={`rd-status-pill ${connected ? "is-on" : ""}`} role="status"><i />{connected ? "Siap mencarikan lawan…" : "Menghubungkan ke server…"}</span>
       <div className="rd-kilat-seats" aria-label="Kursi meja Ceki Kilat">
-        <PlayerAvatar name={name} avatar_style={avatar.style} avatar_seed={avatar.seed} className="rd-seat-avatar" />
+        <PlayerAvatar name={name} avatar_style={avatar.style} avatar_seed={avatar.seed} frame={avatar.frame} rank_rp={avatar.rankRp} className="rd-seat-avatar" />
         {[0, 1, 2].map((i) => <span key={i} className="rd-seat-empty" aria-hidden="true"><UserIcon size={22} /></span>)}
         <span className="rd-seat-empty is-more" aria-hidden="true">•••</span>
       </div>

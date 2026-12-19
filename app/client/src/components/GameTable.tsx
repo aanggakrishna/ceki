@@ -30,10 +30,13 @@ import type {
   TableActionKind,
   TableActionNotice,
   PlayerReaction,
+  RankMatchResult,
   WaitingType,
 } from "@ceki/shared";
+import { rankOf } from "@ceki/shared";
 import { CardView } from "./CardView";
 import { PlayerAvatar } from "./PlayerAvatar";
+import { RankBadge } from "./RankBadge";
 import { seatAvatar } from "../lib/avatars";
 import { ShareSheet } from "./ShareSheet";
 import { SITE_URL, type ShareStatus } from "../lib/share";
@@ -71,6 +74,8 @@ interface Props {
   onLeave: () => void;
   onPlayAgain: () => void | Promise<unknown>;
   rematchInvite?: RematchInvite | null;
+  /** This player's Poin Rank change after an online game. */
+  rankResult?: RankMatchResult | null;
   onAcceptRematch?: () => void;
   onDeclineRematch?: () => void;
   onPause: () => void;
@@ -253,6 +258,7 @@ function OpponentSeat({
         <span>{player.name}</span>
         {player.kind === "bot" && <RobotIcon size={16} weight="duotone" aria-label="Bot" />}
         {isWinner && <CrownIcon size={16} weight="fill" aria-label="Pemenang" />}
+        <RankBadge rp={player.rankRp} compact />
       </div>
       <div className="meta">
         {player.handCount} kartu
@@ -288,6 +294,7 @@ export function GameTable({
   onLeave,
   onPlayAgain,
   rematchInvite,
+  rankResult = null,
   onAcceptRematch,
   onDeclineRematch,
   onPause,
@@ -1155,6 +1162,8 @@ export function GameTable({
               {winner?.kind === "bot" ? " 🤖" : ""}
             </p>
 
+            {!spectator && rankResult && <RankResultBanner result={rankResult} />}
+
             {nyagaObservedWin && publicState.winningCard && (
               <div className="win-reason-banner">
                 <strong>Alasan menang · Nyaga</strong>
@@ -1193,6 +1202,7 @@ export function GameTable({
                         {p.id === playerId && !spectator ? " (Anda)" : ""}
                         {p.kind === "bot" && <RobotIcon size={15} weight="duotone" aria-label="Bot" />}
                         {isWinner && <CrownIcon size={15} weight="fill" aria-label="Pemenang" />}
+                        <RankBadge rp={p.rankRp} compact />
                       </strong>
                       <span className="hint">
                         {melds
@@ -1309,4 +1319,38 @@ function MeldGroupView({
       </div>
     </div>
   );
+}
+
+const RANK_REASON_LABEL: Record<string, string> = {
+  first_win: "Menang pertama hari ini ×2",
+  loss_protected: "Kalah tanpa potongan di Kepeng dan Slaka",
+  mecari: "+2 sempat Mecari",
+  nyaga: "+2 sempat Nyaga",
+  repeat_opponents: "Lawan sama lebih dari 5× hari ini: poin dibagi dua",
+  left: "−1 terputus lebih dari 2 menit",
+};
+
+/** "+40 RP · Mas II → Mas I" on the result screen. */
+function RankResultBanner({ result }: { result: RankMatchResult }) {
+  if (!result.ranked) {
+    if (result.reasons.includes("legacy")) return null;
+    return <div className="rank-result is-unranked" role="status">
+      <span>{result.reasons.includes("guest")
+        ? "Masuk dengan akun Google agar pertandingan dihitung untuk Poin Rank."
+        : "Pertandingan ini tidak dihitung untuk Poin Rank."}</span>
+    </div>;
+  }
+  const before = rankOf(result.rpBefore ?? 0);
+  const after = rankOf(result.rpAfter ?? 0);
+  const changed = before.label !== after.label;
+  const tone = result.delta > 0 ? "is-up" : result.delta < 0 ? "is-down" : "is-flat";
+  const notes = result.reasons.map((reason) => RANK_REASON_LABEL[reason]).filter(Boolean);
+  return <div className={`rank-result ${tone}`} role="status">
+    <strong className="rank-result-delta">{result.delta > 0 ? "+" : ""}{result.delta} RP</strong>
+    <span className="rank-result-tier">
+      {changed ? <><RankBadge rp={before.rp} /> <span aria-hidden="true">→</span> <RankBadge rp={after.rp} /></> : <RankBadge rp={after.rp} />}
+      <small>{after.rp.toLocaleString("id-ID")} RP{after.nextAt != null ? ` · ${(after.nextAt - after.rp).toLocaleString("id-ID")} lagi ke berikutnya` : ""}</small>
+    </span>
+    {notes.length > 0 && <ul className="rank-result-notes">{notes.map((note) => <li key={note}>{note}</li>)}</ul>}
+  </div>;
 }

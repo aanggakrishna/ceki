@@ -1,7 +1,7 @@
 import { createClient } from "@supabase/supabase-js";
 import { config as loadDotEnv } from "dotenv";
 import { resolve } from "node:path";
-import type { FullGameState, ReplayAction } from "@ceki/shared";
+import type { FullGameState, RankMatchResult, ReplayAction } from "@ceki/shared";
 
 // npm workspace scripts execute with app/server as their working directory.
 loadDotEnv({ path: resolve(process.cwd(), "../.env") });
@@ -118,28 +118,60 @@ export async function readGameStats(): Promise<{ counters: Record<string, number
   };
 }
 
-export async function recordOnlineGameHistory(roomCode: string, state: FullGameState): Promise<void> {
-  if (!supabaseAdmin) return;
-  const humans = state.players.filter((player) => player.kind === "human");
-  if (!humans.length) return;
-  const gameKey = `online:${roomCode}`;
-  const rows = humans.map((player) => ({
-    user_id: player.id,
-    game_key: gameKey,
-    mode: "online",
-    room_code: roomCode,
-    outcome: state.result === "Nyapih" ? "Nyapih"
-      : player.id === state.winnerId ? state.result ?? "Ngambah" : "Kalah",
-    opponent_count: Math.max(0, state.players.length - 1),
-    opponents: state.players.filter((opponent) => opponent.id !== player.id).map((opponent) => opponent.name),
-    mecari_reached: Boolean(state.challengeModes?.[player.id]?.mecari),
-    nyaga_reached: Boolean(state.challengeModes?.[player.id]?.nyaga),
+/**
+ * Store a finished online match in every human's history and apply Poin Rank.
+ * The database decides who is ranked and how much RP changes (record_online_match,
+ * migration 0011). Recording the same matchId twice returns the first result.
+ * A null matchId (rooms saved before match ids existed) stores history without RP.
+ */
+export async function recordOnlineMatch(
+  matchId: string | null,
+  roomCode: string,
+  state: FullGameState,
+  /** Humans who were offline long enough during the game to count as having left. */
+  leftIds: ReadonlySet<string>,
+): Promise<Map<string, RankMatchResult>> {
+  const results = new Map<string, RankMatchResult>();
+  if (!supabaseAdmin || !state.players.some((player) => player.kind === "human")) return results;
+  const players = state.players.map((player) => ({
+    id: player.id,
+    name: player.name,
+    kind: player.kind,
+    mecari: Boolean(state.challengeModes?.[player.id]?.mecari),
+    nyaga: Boolean(state.challengeModes?.[player.id]?.nyaga),
+    // The SQL reads "connected = false" as "left the game".
+    connected: !leftIds.has(player.id),
   }));
-  const { error } = await supabaseAdmin.from("game_history").upsert(rows, {
-    onConflict: "user_id,game_key",
-    ignoreDuplicates: true,
+  const { data, error } = await supabaseAdmin.rpc("record_online_match", {
+    p_match_id: matchId,
+    p_room_code: roomCode,
+    p_result: state.result ?? null,
+    p_winner_id: state.winnerId,
+    p_players: players,
   });
-  if (error) throw new Error(`Supabase game history save failed (${roomCode}): ${error.message}`);
+  if (error) throw new Error(`Supabase match record failed (${roomCode}): ${error.message}`);
+  for (const row of (data ?? []) as Array<{
+    player_id: string; is_ranked: boolean; match_outcome: RankMatchResult["outcome"];
+    rp_delta: number; rp_from: number | null; rp_to: number | null; notes: string[] | null;
+  }>) {
+    results.set(row.player_id, {
+      ranked: row.is_ranked,
+      outcome: row.match_outcome,
+      delta: Number(row.rp_delta) || 0,
+      rpBefore: row.rp_from == null ? null : Number(row.rp_from),
+      rpAfter: row.rp_to == null ? null : Number(row.rp_to),
+      reasons: row.notes ?? [],
+    });
+    seatCosmeticsCache.delete(row.player_id);
+  }
+  return results;
+}
+
+/** Close ended seasons and open the current one. Safe to call often. */
+export async function ensureCurrentSeason(): Promise<void> {
+  if (!supabaseAdmin) return;
+  const { error } = await supabaseAdmin.rpc("ensure_current_season");
+  if (error) throw new Error(`Supabase season rollover failed: ${error.message}`);
 }
 
 export async function saveRoomSnapshot(room: PersistedRoom): Promise<void> {
@@ -206,23 +238,36 @@ export async function loadRoomSnapshots(): Promise<PersistedRoom[]> {
   });
 }
 
-export type ProfileAvatar = { avatarStyle: string | null; avatarSeed: string | null };
-const avatarCache = new Map<string, { value: ProfileAvatar; at: number }>();
-const AVATAR_CACHE_MS = 30_000;
+export type SeatCosmetics = { avatarStyle: string | null; avatarSeed: string | null; frame: string | null; rankRp: number | null };
+const seatCosmeticsCache = new Map<string, { value: SeatCosmetics; at: number }>();
+const SEAT_COSMETICS_CACHE_MS = 30_000;
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** Avatar chosen in the player's profile, cached briefly so joins stay fast. */
-export async function fetchProfileAvatar(userId: string): Promise<ProfileAvatar | null> {
-  if (!supabaseAdmin || !UUID_PATTERN.test(userId)) return null;
-  const cached = avatarCache.get(userId);
-  if (cached && Date.now() - cached.at < AVATAR_CACHE_MS) return cached.value;
-  const { data, error } = await supabaseAdmin.from("profiles")
-    .select("avatar_style,avatar_seed").eq("id", userId).maybeSingle();
-  if (error || !data) return null;
-  const value = { avatarStyle: data.avatar_style ?? null, avatarSeed: data.avatar_seed ?? null };
-  avatarCache.set(userId, { value, at: Date.now() });
-  if (avatarCache.size > 2000) avatarCache.delete(avatarCache.keys().next().value as string);
-  return value;
+/** Avatar, frame and current RP of each player, cached briefly so joins stay fast. */
+export async function fetchSeatCosmetics(userIds: string[]): Promise<Map<string, SeatCosmetics>> {
+  const found = new Map<string, SeatCosmetics>();
+  if (!supabaseAdmin) return found;
+  const missing: string[] = [];
+  for (const id of new Set(userIds.filter((value) => UUID_PATTERN.test(value)))) {
+    const cached = seatCosmeticsCache.get(id);
+    if (cached && Date.now() - cached.at < SEAT_COSMETICS_CACHE_MS) found.set(id, cached.value);
+    else missing.push(id);
+  }
+  if (!missing.length) return found;
+  const { data, error } = await supabaseAdmin.rpc("get_seat_cosmetics", { p_user_ids: missing });
+  if (error) throw new Error(`Supabase seat cosmetics read failed: ${error.message}`);
+  for (const row of (data ?? []) as Array<{ user_id: string; avatar_style: string | null; avatar_seed: string | null; frame_code: string | null; rank_rp: number | null }>) {
+    const value = {
+      avatarStyle: row.avatar_style ?? null,
+      avatarSeed: row.avatar_seed ?? null,
+      frame: row.frame_code ?? null,
+      rankRp: row.rank_rp == null ? null : Number(row.rank_rp),
+    };
+    seatCosmeticsCache.set(row.user_id, { value, at: Date.now() });
+    found.set(row.user_id, value);
+  }
+  while (seatCosmeticsCache.size > 2000) seatCosmeticsCache.delete(seatCosmeticsCache.keys().next().value as string);
+  return found;
 }
 
 export async function saveGameReplay(replay: {

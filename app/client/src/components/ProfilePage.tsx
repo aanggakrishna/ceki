@@ -4,13 +4,16 @@ import { supabase } from "../lib/supabase";
 import { getBrowserValue, removeBrowserValue, setBrowserValue } from "../lib/browserStorage";
 import { AVATAR_STYLES, randomAvatarSeed, type AvatarStyleId } from "../lib/avatars";
 import { PlayerAvatar } from "./PlayerAvatar";
+import { RankBadge } from "./RankBadge";
+import { SeasonPanel, toMyRank, type FrameRow, type MyRank } from "./SeasonPanel";
+import { rankOf } from "@ceki/shared";
 import { AccountAccess } from "./AccountAccess";
 import { RdHeader } from "./redesign/Decor";
 import { PermissionSettings } from "./PermissionSettings";
 import { AVATAR_CHANGED_EVENT } from "../hooks/useMyAvatar";
 import { ShareSheet } from "./ShareSheet";
 import { SITE_URL, logoFile, nativeShare, type ShareStatus } from "../lib/share";
-import { formatBaliDate, lastDayOf, seasonBounds, seasonName, timeLeftLabel } from "../lib/season";
+import { seasonName } from "../lib/season";
 import { CaretRightIcon, CheckIcon, ClockCounterClockwiseIcon, CoinsIcon, CopyIcon, DiceFiveIcon, EqualsIcon, FireIcon, GearSixIcon, GiftIcon, LockSimpleIcon, MapPinIcon, MedalIcon, ShareNetworkIcon, SignOutIcon, TrophyIcon, UserIcon, XIcon } from "@phosphor-icons/react";
 
 type GameOutcome = "Ngandang" | "Ngambah" | "Kalah" | "Nyapih";
@@ -30,9 +33,10 @@ function toDailyRewards(row: DailyRewards): DailyRewards {
 }
 type DailyChallenge = { challenge_code: string; title: string; description: string; target: number; progress: number; reward: number; completed: boolean; claimed: boolean };
 const BALI_REGIONS = ["Denpasar", "Badung", "Gianyar", "Tabanan", "Bangli", "Klungkung", "Karangasem", "Buleleng", "Jembrana"];
-type ProfileTab = "history" | "rewards" | "badges" | "settings";
+type ProfileTab = "history" | "season" | "rewards" | "badges" | "settings";
 const PROFILE_TABS: { id: Exclude<ProfileTab, "settings">; label: string; Icon: typeof UserIcon }[] = [
   { id: "history", label: "Riwayat", Icon: ClockCounterClockwiseIcon },
+  { id: "season", label: "Musim", Icon: TrophyIcon },
   { id: "rewards", label: "Hadiah", Icon: GiftIcon },
   { id: "badges", label: "Lencana", Icon: MedalIcon },
 ];
@@ -57,6 +61,10 @@ export function ProfilePage({ onClose, onNameChange }: { onClose: () => void; on
   const [dailyRewards, setDailyRewards] = useState<DailyRewards>({ points: 0, current_streak: 0, best_streak: 0, last_claim_day: null, claimed_today: false });
   const [claimingDaily, setClaimingDaily] = useState(false);
   const [challenges, setChallenges] = useState<DailyChallenge[]>([]);
+  const [myRank, setMyRank] = useState<MyRank | null>(null);
+  const [frames, setFrames] = useState<FrameRow[]>([]);
+  const equippedFrame = frames.find((frame) => frame.equipped)?.frame_code ?? null;
+  const rankRp = myRank?.eligible ? myRank.rp : null;
   const [locationRegion, setLocationRegion] = useState("");
   const [locationShared, setLocationShared] = useState(false);
   const [locationSaving, setLocationSaving] = useState(false);
@@ -68,11 +76,11 @@ export function ProfilePage({ onClose, onNameChange }: { onClose: () => void; on
     return {
       eyebrow: `${playerName || "Pemain"} · ${seasonName()}`,
       headline: `${stats.wins} kemenangan di Ceki Bali`,
-      facts: [`${stats.total} main`, `${dailyRewards.points.toLocaleString("id-ID")} poin`, `Streak ${dailyRewards.current_streak} hari`],
-      text: `Aku sudah ${stats.wins} kali menang dari ${stats.total} pertandingan Ceki Bali dan punya ${dailyRewards.points.toLocaleString("id-ID")} poin musim ini. Ayo main bareng!`,
+      facts: [`${stats.total} main`, ...(rankRp != null ? [`${rankOf(rankRp).label} · ${rankRp.toLocaleString("id-ID")} RP`] : []), `Streak ${dailyRewards.current_streak} hari`],
+      text: `Aku sudah ${stats.wins} kali menang dari ${stats.total} pertandingan Ceki Bali${rankRp != null ? ` dan sekarang di rank ${rankOf(rankRp).label}` : ""}. Ayo main bareng!`,
       url: url.toString(),
     };
-  }, [playerCode, playerName, stats.wins, stats.total, dailyRewards.points, dailyRewards.current_streak]);
+  }, [playerCode, playerName, stats.wins, stats.total, rankRp, dailyRewards.current_streak]);
 
   useEffect(() => {
     const previousTitle = document.title;
@@ -120,7 +128,10 @@ export function ProfilePage({ onClose, onNameChange }: { onClose: () => void; on
         supabase.from("profiles").select("location_region,location_lat,location_lng").eq("id", user.id).maybeSingle(),
         supabase.rpc("get_my_daily_challenges"),
       ]);
+      const [rankData, frameData] = await Promise.all([supabase.rpc("get_my_rank"), supabase.rpc("get_my_frames")]);
       if (!alive) return;
+      if (!rankData.error && rankData.data?.[0]) setMyRank(toMyRank(rankData.data[0] as MyRank));
+      if (!frameData.error) setFrames((frameData.data ?? []) as FrameRow[]);
       let loadedProfile = playerProfile.data;
       if (!playerProfile.error && !loadedProfile) {
         const { data: sessionData } = await supabase.auth.getSession();
@@ -257,7 +268,7 @@ export function ProfilePage({ onClose, onNameChange }: { onClose: () => void; on
     const result = data?.[0];
     const { data: latest } = await supabase.rpc("get_my_daily_rewards");
     if (latest?.[0]) setDailyRewards(toDailyRewards(latest[0] as DailyRewards));
-    setProfileNotice(result?.claimed ? `Check-in berhasil. +${result.points_awarded} poin, streak ${result.current_streak} hari.` : "Poin hari ini sudah diambil.");
+    setProfileNotice(result?.claimed ? `Check-in berhasil. +${result.points_awarded} koin, streak ${result.current_streak} hari.` : "Koin hari ini sudah diambil.");
   };
 
   const saveRegion = async (region: string) => {
@@ -297,8 +308,17 @@ export function ProfilePage({ onClose, onNameChange }: { onClose: () => void; on
     if (data?.[0]?.claimed) {
       const { data: rewards } = await supabase.rpc("get_my_daily_rewards");
       if (rewards?.[0]) setDailyRewards((current) => ({ ...current, points: Number(rewards[0].points) }));
-      setProfileNotice(`Tantangan selesai. +${data[0].points_awarded} poin!`);
+      setProfileNotice(`Tantangan selesai. +${data[0].points_awarded} koin!`);
     } else setProfileNotice("Hadiah tantangan sudah diambil.");
+  };
+
+  const changeFrame = async (code: string) => {
+    if (!supabase) return;
+    const { error: frameError } = await supabase.rpc("set_my_frame", { p_code: code });
+    if (frameError) { setProfileNotice(frameError.message); return; }
+    setFrames((items) => items.map((item) => ({ ...item, equipped: item.frame_code === code })));
+    window.dispatchEvent(new CustomEvent(AVATAR_CHANGED_EVENT, { detail: { frame: code } }));
+    setProfileNotice(`Bingkai diganti: ${code === "rank" ? "ikuti rank" : code === "none" ? "tanpa bingkai" : "bingkai musim"}.`);
   };
 
   const badges = useMemo(() => [
@@ -335,11 +355,11 @@ export function ProfilePage({ onClose, onNameChange }: { onClose: () => void; on
 
     <section className="rd-profile-hero">
       <button type="button" className="rd-avatar-wrap rd-profile-avatar-wrap" onClick={() => setAvatarPickerOpen(true)} disabled={isGuest} aria-label="Ubah avatar" title="Ubah avatar">
-        <PlayerAvatar name={title} avatar_style={avatarStyle} avatar_seed={avatarSeed} className="rd-profile-avatar" />
+        <PlayerAvatar name={title} avatar_style={avatarStyle} avatar_seed={avatarSeed} frame={equippedFrame} rank_rp={rankRp} className="rd-profile-avatar" />
         {!isGuest && <i className="rd-presence is-online" />}
       </button>
       <div className="rd-profile-id">
-        <h2>{title}</h2>
+        <h2 className="name-with-rank">{title}<RankBadge rp={rankRp} place={myRank?.place} /></h2>
         <span>Kode Pemain</span>
         <div className="rd-code-row">
           <button type="button" className="rd-code-pill" onClick={() => void copyPlayerCode()} disabled={!playerCode} aria-label="Salin kode pemain">
@@ -347,10 +367,10 @@ export function ProfilePage({ onClose, onNameChange }: { onClose: () => void; on
           </button>
           <button type="button" className="rd-icon-square" onClick={() => void sharePlayerProfile()} disabled={!playerCode} aria-label="Bagikan profil" title="Bagikan profil" data-tooltip="Bagikan profil"><ShareNetworkIcon size={19} aria-hidden="true" /></button>
         </div>
-        {!isGuest && <div className="rd-points-pill" aria-label={`${dailyRewards.points} poin musim ini`}>
+        {!isGuest && <div className="rd-points-pill" aria-label={`${dailyRewards.points} koin`}>
           <CoinsIcon size={17} weight="fill" aria-hidden="true" />
-          <strong>{dailyRewards.points.toLocaleString("id-ID")} poin</strong>
-          <small>{seasonName()} · hangus {formatBaliDate(lastDayOf(seasonBounds().end))}</small>
+          <strong>{dailyRewards.points.toLocaleString("id-ID")} koin</strong>
+          <small>Tidak hangus · {myRank?.season_name ?? seasonName()}</small>
         </div>}
       </div>
     </section>
@@ -368,7 +388,7 @@ export function ProfilePage({ onClose, onNameChange }: { onClose: () => void; on
       <div><strong>{stats.total}</strong><span>Dimainkan</span></div>
       <div><strong>{stats.wins}</strong><span>Menang</span></div>
       <div><strong>{stats.losses}</strong><span>Kalah</span></div>
-      <div><strong>{dailyRewards.points.toLocaleString("id-ID")}</strong><span>Poin</span></div>
+      <div><strong>{(rankRp ?? 0).toLocaleString("id-ID")}</strong><span>Poin Rank</span></div>
     </section>
 
     {activeTab !== "settings" && <nav className="rd-seg" role="tablist" aria-label="Bagian profil">
@@ -413,19 +433,22 @@ export function ProfilePage({ onClose, onNameChange }: { onClose: () => void; on
         })}</div>}
     </>}
 
+    {activeTab === "season" && <SeasonPanel rank={myRank} frames={frames} avatar={{ style: avatarStyle, seed: avatarSeed }} name={title}
+      onFrameChange={changeFrame} onNotice={setProfileNotice} />}
+
     {activeTab === "rewards" && <>
-      <section className="rd-card rd-reward-card" aria-label="Poin dan check-in harian">
+      <section className="rd-card rd-reward-card" aria-label="Koin dan check-in harian">
         <div className="rd-reward-top">
           <div><span className="rd-label">Hadiah login harian</span><strong className="rd-reward-streak">{dailyRewards.current_streak} hari <FireIcon size={20} weight="fill" aria-hidden="true" /></strong></div>
-          <div className="rd-reward-points"><strong>{dailyRewards.points.toLocaleString("id-ID")}</strong><span>poin</span></div>
+          <div className="rd-reward-points"><strong>{dailyRewards.points.toLocaleString("id-ID")}</strong><span>koin</span></div>
         </div>
-        <p className="rd-hint">Login setiap hari untuk menerima poin. Bonus streak bertambah setiap 3 hari, lebih besar setiap 7 hari. Rekor streak {dailyRewards.best_streak} hari.</p>
-        <p className="rd-hint"><strong>{seasonName()}</strong> ({formatBaliDate(seasonBounds().start, false)} – {formatBaliDate(lastDayOf(seasonBounds().end))}). Poin hangus setiap 3 bulan saat musim berakhir, {timeLeftLabel(seasonBounds().end)}. Poin musim ini menentukan Peringkat 3 Bulanan.</p>
+        <p className="rd-hint">Login setiap hari untuk menerima koin. Bonus streak bertambah setiap 3 hari, lebih besar setiap 7 hari. Rekor streak {dailyRewards.best_streak} hari.</p>
+        <p className="rd-hint">Koin tidak hangus dan nanti bisa dipakai di toko. Peringkat 3 Bulanan ditentukan oleh Poin Rank dari pertandingan online, lihat tab Musim.</p>
         <button type="button" className="rd-btn rd-btn-primary rd-btn-block" onClick={() => void claimDaily()} disabled={claimingDaily || dailyRewards.claimed_today || loading || isGuest}>
-          <GiftIcon size={18} aria-hidden="true" />{claimingDaily ? "Mengambil poin…" : dailyRewards.claimed_today ? "Hadiah hari ini sudah masuk" : "Ambil hadiah +10 poin"}
+          <GiftIcon size={18} aria-hidden="true" />{claimingDaily ? "Mengambil koin…" : dailyRewards.claimed_today ? "Hadiah hari ini sudah masuk" : "Ambil hadiah +10 koin"}
         </button>
       </section>
-      <h2 className="rd-section-label">Tantangan hari ini <em>poin non-tunai</em></h2>
+      <h2 className="rd-section-label">Tantangan hari ini <em>koin non-tunai</em></h2>
       {challenges.length ? <div className="rd-list">{challenges.map((challenge) => <article key={challenge.challenge_code} className="rd-list-item rd-challenge-item">
         <div className="rd-list-text">
           <strong>{challenge.title}</strong>
@@ -435,7 +458,7 @@ export function ProfilePage({ onClose, onNameChange }: { onClose: () => void; on
         <div className="rd-challenge-side">
           <span>{challenge.progress}/{challenge.target}</span>
           <button type="button" className="rd-btn rd-btn-primary rd-btn-sm" disabled={!challenge.completed || challenge.claimed} onClick={() => void claimChallenge(challenge.challenge_code)}>
-            {challenge.claimed ? <>+{challenge.reward} <CheckIcon size={13} aria-hidden="true" /></> : challenge.completed ? `Ambil +${challenge.reward}` : `+${challenge.reward} poin`}
+            {challenge.claimed ? <>+{challenge.reward} <CheckIcon size={13} aria-hidden="true" /></> : challenge.completed ? `Ambil +${challenge.reward}` : `+${challenge.reward} koin`}
           </button>
         </div>
       </article>)}</div> : <div className="rd-empty-card">Tantangan harian akan muncul setelah migrasi 0006 diterapkan.</div>}

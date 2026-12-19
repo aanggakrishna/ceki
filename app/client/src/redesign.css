@@ -739,3 +739,87 @@ html:has(.rd-scope), body:has(.rd-scope) { overflow-x: clip; overscroll-behavior
 .rd-live-badge i { width: 7px; height: 7px; border-radius: 50%; background: #ff5b4f; animation: rd-blink 1.4s steps(2, start) infinite; }
 .rd-live-badge.is-done { background: rgba(226, 194, 124, 0.14); border-color: var(--rd-line-strong); color: var(--rd-gold-soft); }
 @media (prefers-reduced-motion: reduce) { .rd-live-badge i { animation: none; } }
+
+/* ── Poin Rank: tier badges, avatar frames, rank result ───────── */
+.tier-kepeng, .frame-kepeng { --tier: #c58a52; --tier-glow: rgba(197, 138, 82, 0.45); }
+.tier-slaka, .frame-slaka { --tier: #dfe5ea; --tier-glow: rgba(223, 229, 234, 0.45); }
+.tier-mas, .frame-mas { --tier: #f2c14e; --tier-glow: rgba(242, 193, 78, 0.55); }
+.tier-mirah, .frame-mirah { --tier: #ef5a72; --tier-glow: rgba(239, 90, 114, 0.55); }
+.tier-gelungan, .frame-gelungan { --tier: #ffa24a; --tier-glow: rgba(255, 162, 74, 0.6); }
+.tier-raja, .frame-raja { --tier: #ffe58a; --tier-glow: rgba(255, 229, 138, 0.75); }
+.frame-top10 { --tier: #ffd76a; --tier-glow: rgba(255, 215, 106, 0.8); }
+.frame-juara { --tier: #ff6a4d; --tier-glow: rgba(255, 106, 77, 0.75); }
+
+.rank-badge {
+  display: inline-flex; align-items: center; gap: 4px; flex: none; vertical-align: middle;
+  margin-left: 6px; padding: 2px 8px; border: 1px solid var(--tier); border-radius: 999px;
+  background: rgba(6, 30, 18, 0.78); color: var(--tier);
+  font: 700 0.72rem/1.2 var(--rd-sans, system-ui); letter-spacing: 0.01em; white-space: nowrap;
+}
+.rank-badge.is-compact { padding: 1px 6px; font-size: 0.64rem; }
+.rank-badge.is-large { margin: 4px 0 0; padding: 4px 12px; font-size: 0.95rem; }
+.rank-badge.tier-raja { box-shadow: 0 0 10px var(--tier-glow); }
+.name-with-rank .rank-badge { margin-left: 6px; }
+.rd-profile-id h2.name-with-rank { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 0; }
+
+.player-avatar.has-frame {
+  outline: 3px solid var(--tier); outline-offset: 2px;
+  filter: drop-shadow(0 0 5px var(--tier-glow));
+}
+.player-avatar.has-frame.frame-season { outline-style: double; outline-width: 6px; outline-offset: 1px; }
+.player-avatar.has-frame.frame-raja,
+.player-avatar.has-frame.frame-top10,
+.player-avatar.has-frame.frame-juara { animation: rank-frame-glow 2.6s ease-in-out infinite; }
+@keyframes rank-frame-glow {
+  50% { filter: drop-shadow(0 0 11px var(--tier-glow)); }
+}
+@media (prefers-reduced-motion: reduce) { .player-avatar.has-frame { animation: none !important; } }
+
+/* Result screen */
+.rank-result {
+  display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 6px 14px;
+  margin: 10px 0; padding: 12px 14px; border: 1px solid rgba(237, 202, 131, 0.35); border-radius: 14px;
+  background: rgba(7, 34, 22, 0.72); color: #f7ecd0;
+}
+.rank-result-delta { font: 800 1.6rem/1 var(--rd-numeric, system-ui); }
+.rank-result.is-up .rank-result-delta { color: #7fe0a0; }
+.rank-result.is-down .rank-result-delta { color: #f29a8c; }
+.rank-result.is-flat .rank-result-delta { color: #e2c27c; }
+.rank-result-tier { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.rank-result-tier .rank-badge { margin-left: 0; }
+.rank-result-tier small { flex-basis: 100%; color: #b9c7b3; font-size: 0.76rem; }
+.rank-result-notes { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.rank-result-notes li { padding: 3px 9px; border-radius: 999px; background: rgba(226, 194, 124, 0.12); color: #eedaa6; font-size: 0.72rem; }
+.rank-result.is-unranked { display: block; color: #b9c7b3; font-size: 0.82rem; }
+
+/* Profil → Musim */
+.rank-card { display: grid; gap: 8px; }
+.rank-card-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.rank-card-top > div:first-child { display: grid; justify-items: start; gap: 2px; }
+.rank-card-rp { display: grid; justify-items: end; }
+.rank-card-rp strong { color: var(--rd-cream); font: 700 1.8rem/1 var(--rd-numeric); }
+.rank-card-rp span { color: var(--rd-muted); font-size: 0.74rem; }
+.rank-card .rd-hint svg { vertical-align: -2px; }
+.rank-rules summary { cursor: pointer; color: var(--rd-gold-soft); font: 600 0.92rem var(--rd-serif); }
+.rank-rules ul { display: grid; gap: 6px; margin: 10px 0; padding-left: 18px; color: var(--rd-text); font-size: 0.84rem; line-height: 1.45; }
+.rank-tier-list { display: grid; gap: 6px; }
+.rank-tier-list > span { display: flex; align-items: center; gap: 8px; }
+.rank-tier-list .rank-badge { margin-left: 0; min-width: 96px; justify-content: center; }
+.rank-tier-list small { color: var(--rd-muted); font-size: 0.76rem; }
+.rd-section-label svg { color: var(--rd-gold); }
+
+.frame-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 8px; }
+.frame-choice {
+  position: relative; display: grid; justify-items: center; gap: 4px; min-width: 0; padding: 14px 8px 10px;
+  border: 1px solid var(--rd-line); border-radius: 13px; background: var(--rd-panel-flat); color: var(--rd-text);
+  box-shadow: none; text-align: center;
+}
+.frame-choice.is-active { border-color: var(--rd-gold); background: rgba(226, 194, 124, 0.14); }
+.frame-choice strong { font: 600 0.82rem var(--rd-serif); }
+.frame-choice small { overflow: hidden; max-width: 100%; color: var(--rd-muted); font-size: 0.68rem; text-overflow: ellipsis; white-space: nowrap; }
+.frame-choice-check { position: absolute; top: 6px; right: 6px; color: var(--rd-gold); }
+.frame-choice .frame-choice-avatar.player-avatar { width: 52px; height: 52px; margin-bottom: 4px; background: #e9d6a6; }
+.season-history-item .rd-list-text small { white-space: normal; }
+strong.name-with-rank { display: flex; align-items: center; min-width: 0; }
+strong.name-with-rank > .name-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+strong.name-with-rank > .rank-badge { flex: none; }

@@ -32,6 +32,10 @@ export interface Player {
   /** DiceBear style chosen in the player's profile. */
   avatarStyle?: string | null;
   avatarSeed?: string | null;
+  /** Equipped avatar frame: "rank", "none" or a season reward code. */
+  frame?: string | null;
+  /** Current season Poin Rank; null for guests and bots. */
+  rankRp?: number | null;
 }
 
 export type GamePhase =
@@ -87,6 +91,8 @@ export interface PublicGameState {
     connected?: boolean;
     avatarStyle?: string | null;
     avatarSeed?: string | null;
+    frame?: string | null;
+    rankRp?: number | null;
   }>;
   currentSeat: number;
   stockCount: number;
@@ -153,6 +159,12 @@ export interface PrivateView {
 export interface FullGameState {
   /** Stable client-generated key for linking one offline result to profile history. */
   profileGameKey?: string;
+  /** Unique id of one online game, set by the server when the deal starts. */
+  matchId?: string;
+  /** Online games: milliseconds each human spent disconnected during closed offline spells. */
+  offlineMs?: Record<string, number>;
+  /** Online games: epoch ms when a human who is disconnected right now went offline. */
+  offlineSince?: Record<string, number>;
   phase: GamePhase;
   dealStartedAt?: number;
   readyAt?: number;

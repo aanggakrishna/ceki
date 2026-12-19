@@ -6,6 +6,7 @@ import { ArrowClockwiseIcon, CalendarBlankIcon, CheckIcon, HourglassMediumIcon, 
 import { RdHeader } from "./redesign/Decor";
 import { supabase } from "../lib/supabase";
 import { PlayerAvatar } from "./PlayerAvatar";
+import { RankBadge } from "./RankBadge";
 
 type Period = RankPeriod;
 type PublicPlayer = {
@@ -13,6 +14,8 @@ type PublicPlayer = {
   wins: number; losses?: number; draws?: number; points?: number; friend_state?: string; requested_by_me?: boolean;
   place?: number; ngandang?: number; ngambah?: number; online_matches?: number; offline_matches?: number;
   location_region?: string; distance_band?: string;
+  /** Current season Poin Rank (null for guests) and equipped avatar frame. */
+  rank_rp?: number | null; frame_code?: string | null;
 };
 type FriendRow = { friend_id: string; player_code: string; display_name: string; avatar_style?: string; avatar_seed?: string; status: "pending" | "accepted"; requested_by: string; created_at: string };
 export type GameInviteRow = { invite_id: string; from_user: string; player_code: string; display_name: string; room_code: string; room_name: string; created_at: string };
@@ -22,9 +25,9 @@ const PERIODS: { id: Period; label: string }[] = [
   { id: "daily", label: "Harian" }, { id: "monthly", label: "Bulanan" }, { id: "quarterly", label: "3 Bulanan" },
 ];
 const PERIOD_RULE: Record<Period, string> = {
-  daily: "Peringkat menurut jumlah menang hari ini.",
-  monthly: "Peringkat menurut jumlah menang bulan ini.",
-  quarterly: "Peringkat menurut poin musim ini. Poin hangus dan peringkat diulang setiap 3 bulan.",
+  daily: "Peringkat menurut jumlah menang hari ini melawan pemain lain.",
+  monthly: "Peringkat menurut jumlah menang bulan ini melawan pemain lain.",
+  quarterly: "Peringkat menurut Poin Rank musim ini. Hasil musim disimpan, lalu RP turun ke separuh setiap 3 bulan.",
 };
 
 /** Start, end and time left of the selected ranking period, in Bali time. */
@@ -39,7 +42,7 @@ function PeriodBanner({ period }: { period: Period }) {
       <strong>{period === "quarterly" ? `${seasonName()} · ${range}` : range}</strong>
       <small>{PERIOD_RULE[period]}</small>
     </div>
-    <span className="rd-period-left"><HourglassMediumIcon size={14} aria-hidden="true" />{period === "quarterly" ? "Kedaluwarsa " : "Berakhir "}{timeLeftLabel(end)}</span>
+    <span className="rd-period-left"><HourglassMediumIcon size={14} aria-hidden="true" />Berakhir {timeLeftLabel(end)}</span>
   </div>;
 }
 
@@ -254,10 +257,10 @@ export function CommunityPage({ friendPresence, watchFriends, onJoinInvite, onIn
       {loadingBoard ? <div className="rd-empty-card">Memuat peringkat…</div> : leaderboard.length ? <ol className="rd-list">
         {leaderboard.map((player) => <li key={player.player_id} className="rd-list-item is-clickable" onClick={() => void loadSelected(player)}>
           <span className={`rd-rank rank-${player.place}`}>{player.place}</span>
-          <PlayerAvatar name={player.display_name || "Pemain Ceki"} avatar_style={player.avatar_style} avatar_seed={player.avatar_seed} className="rd-list-avatar" />
-          <div className="rd-list-text"><strong>{player.display_name || "Pemain Ceki"}</strong><small>{player.player_code}</small></div>
+          <PlayerAvatar name={player.display_name || "Pemain Ceki"} avatar_style={player.avatar_style} avatar_seed={player.avatar_seed} frame={player.frame_code} rank_rp={player.rank_rp} className="rd-list-avatar" />
+          <div className="rd-list-text"><strong className="name-with-rank"><span className="name-text">{player.display_name || "Pemain Ceki"}</span><RankBadge rp={player.rank_rp} place={period === "quarterly" ? player.place : null} compact /></strong><small>{player.player_code}</small></div>
           {period === "quarterly"
-            ? <span className="rd-score"><strong>{Number(player.points ?? 0).toLocaleString("id-ID")}</strong><small>poin · {player.wins} menang</small></span>
+            ? <span className="rd-score"><strong>{Number(player.points ?? 0).toLocaleString("id-ID")}</strong><small>RP · {player.wins} menang</small></span>
             : <span className="rd-score"><strong>{player.wins}</strong><small>menang · {player.matches} main</small></span>}
         </li>)}
       </ol> : <div className="rd-empty-card"><TrophyIcon size={28} aria-hidden="true" /><strong>Belum ada hasil di periode ini.</strong><span>Selesaikan pertandingan untuk masuk papan peringkat.</span></div>}
@@ -321,8 +324,8 @@ function FriendItem({ friend, online, actions, onSelect }: { friend: FriendRow; 
   </article>;
 }
 
-function PlayerIdentity({ code, name, avatarStyle, avatarSeed }: { code: string; name: string; avatarStyle?: string; avatarSeed?: string }) {
-  return <div className="community-identity"><PlayerAvatar name={name || "Pemain Ceki"} avatar_style={avatarStyle} avatar_seed={avatarSeed} /><span><strong>{name || "Pemain Ceki"}</strong><small>{code}</small></span></div>;
+function PlayerIdentity({ code, name, avatarStyle, avatarSeed, frame, rankRp }: { code: string; name: string; avatarStyle?: string; avatarSeed?: string; frame?: string | null; rankRp?: number | null }) {
+  return <div className="community-identity"><PlayerAvatar name={name || "Pemain Ceki"} avatar_style={avatarStyle} avatar_seed={avatarSeed} frame={frame} rank_rp={rankRp} /><span><strong className="name-with-rank"><span className="name-text">{name || "Pemain Ceki"}</span><RankBadge rp={rankRp} compact /></strong><small>{code}</small></span></div>;
 }
 
 /** Choose friends before a room exists; invites are sent right after the room is created. */
@@ -376,7 +379,7 @@ function PlayerDetailModal({ player, loading, onClose, action }: { player: Publi
   return <div className="community-modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.currentTarget === event.target) onClose(); }}>
     <section className="community-player-modal" role="dialog" aria-modal="true" aria-labelledby="community-player-name">
       <button className="community-modal-close" type="button" onClick={onClose} aria-label="Tutup" title="Tutup" data-tooltip="Tutup"><XIcon size={20} aria-hidden="true" /></button>
-      <PlayerIdentity code={player.player_code} name={player.display_name} avatarStyle={player.avatar_style} avatarSeed={player.avatar_seed} />
+      <PlayerIdentity code={player.player_code} name={player.display_name} avatarStyle={player.avatar_style} avatarSeed={player.avatar_seed} frame={player.frame_code} rankRp={player.rank_rp} />
       <h2 id="community-player-name">Statistik pemain</h2>
       {loading ? <p>Memuat statistik…</p> : <div className="community-player-stats">
         <article><span>Pertandingan</span><strong>{player.matches}</strong></article><article><span>Menang</span><strong>{player.wins}</strong></article>

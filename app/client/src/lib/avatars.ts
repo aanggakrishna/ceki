@@ -6,7 +6,14 @@ export const AVATAR_STYLES = [
 ] as const;
 
 export type AvatarStyleId = (typeof AVATAR_STYLES)[number]["id"];
-export type PlayerAvatarOptions = { avatar_style?: string | null; avatar_seed?: string | null };
+export type PlayerAvatarOptions = {
+  avatar_style?: string | null;
+  avatar_seed?: string | null;
+  /** Equipped frame code, see lib/frames.ts. */
+  frame?: string | null;
+  /** Current Poin Rank, used by the "rank" frame. */
+  rank_rp?: number | null;
+};
 
 const styleLoaders: Record<AvatarStyleId, () => Promise<{ default: unknown }>> = {
   "lorelei-neutral": () => import("@dicebear/styles/lorelei-neutral.json"),
@@ -42,9 +49,10 @@ export async function createPlayerAvatar(styleName: string | null | undefined, s
 }
 
 /** Avatar props for a table seat: the profile avatar when known, else a stable face from the seat id. */
-export function seatAvatar(player: { id: string; avatarStyle?: string | null; avatarSeed?: string | null } | null | undefined): PlayerAvatarOptions {
-  if (player?.avatarStyle) return { avatar_style: player.avatarStyle, avatar_seed: player.avatarSeed || player.id };
-  return { avatar_style: "lorelei-neutral", avatar_seed: player?.id ?? "ceki-player" };
+export function seatAvatar(player: { id: string; avatarStyle?: string | null; avatarSeed?: string | null; frame?: string | null; rankRp?: number | null } | null | undefined): PlayerAvatarOptions {
+  const look = { frame: player?.frame ?? null, rank_rp: player?.rankRp ?? null };
+  if (player?.avatarStyle) return { avatar_style: player.avatarStyle, avatar_seed: player.avatarSeed || player.id, ...look };
+  return { avatar_style: "lorelei-neutral", avatar_seed: player?.id ?? "ceki-player", ...look };
 }
 
 export function randomAvatarSeed() {
