@@ -1,3 +1,4 @@
+import { DEFAULT_REACTION_EMOJIS, DEFAULT_TABLE_ACTIONS, type TableActionDef, type TableActionEffect } from "@ceki/shared";
 import { supabaseAdmin } from "./supabase.js";
 
 /**
@@ -20,6 +21,9 @@ const DEFAULT_BOT_NAMES = ["Wayan Sari", "Made Satria", "Ayu Purnami", "Komang D
 
 let values: Record<SettingKey, number> = { ...DEFAULTS };
 let botNames = DEFAULT_BOT_NAMES;
+let tableActions = new Map(DEFAULT_TABLE_ACTIONS.map((action) => [action.code, action]));
+let reactionEmojis = new Set(DEFAULT_REACTION_EMOJIS);
+const EFFECTS: TableActionEffect[] = ["none", "shake", "smoke", "ants"];
 
 function setting(key: SettingKey, min: number): number {
   const value = values[key];
@@ -35,14 +39,28 @@ export const gameSettings = {
   botThinkMs: () => setting("bot_think_ms", 200),
   botBetweenActionsMs: () => setting("bot_between_actions_ms", 200),
   botNames: () => botNames,
+  /** Active table actions from master data (table_actions, migration 0014). */
+  tableAction: (code: string): TableActionDef | undefined => tableActions.get(code),
+  /** Active emoji reactions from master data (reaction_emojis). */
+  isReactionEmoji: (emoji: string) => reactionEmojis.has(emoji),
 };
 
 async function refresh(): Promise<void> {
   if (!supabaseAdmin) return;
-  const [settings, bots] = await Promise.all([
+  const [settings, bots, actions, emojis] = await Promise.all([
     supabaseAdmin.from("app_settings").select("key,value").in("key", Object.keys(DEFAULTS)),
     supabaseAdmin.from("bot_names").select("name").eq("is_active", true).order("sort_order"),
+    supabaseAdmin.from("table_actions").select("code,title,line,icon,effect").eq("is_active", true),
+    supabaseAdmin.from("reaction_emojis").select("emoji").eq("is_active", true),
   ]);
+  // Missing tables (migration 0014 not applied) keep the built-in lists.
+  if (!actions.error) {
+    tableActions = new Map((actions.data ?? []).map((row) => [String(row.code), {
+      code: String(row.code), title: String(row.title), line: String(row.line), icon: String(row.icon),
+      effect: EFFECTS.includes(row.effect as TableActionEffect) ? row.effect as TableActionEffect : "none",
+    }]));
+  }
+  if (!emojis.error) reactionEmojis = new Set((emojis.data ?? []).map((row) => String(row.emoji)));
   if (settings.error) throw new Error(`Settings read failed: ${settings.error.message}`);
   const next = { ...DEFAULTS };
   for (const row of settings.data ?? []) {

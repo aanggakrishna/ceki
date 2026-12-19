@@ -158,3 +158,26 @@
   .admin-inline-form { grid-template-columns: 1fr; }
   .admin-image-row { grid-template-columns: 1fr; }
 }
+
+/* Master Data → Aksi Meja, Emoji Reaksi */
+.admin-field-label { display: block; margin-bottom: 6px; font-size: .82rem; color: var(--a-muted); }
+.admin-actions-list { display: grid; gap: 8px; }
+.admin-action { display: grid; grid-template-columns: 52px 1fr auto auto; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--a-line); border-radius: 12px; background: var(--a-panel); }
+.admin-action.is-off { opacity: .55; }
+.admin-action-icon { display: grid; place-items: center; width: 48px; height: 48px; border-radius: 12px; background: var(--a-panel-2); color: var(--gold); }
+.admin-action-text { display: grid; gap: 2px; min-width: 0; }
+.admin-icon-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: 6px; }
+.admin-icon-grid button { display: grid; justify-items: center; gap: 4px; padding: 8px 4px; border-radius: 10px; border: 1px solid var(--a-line); background: var(--a-panel-2); color: var(--a-text); box-shadow: none; }
+.admin-icon-grid button.is-active { border-color: var(--gold); color: var(--gold); background: rgba(232,195,106,.12); }
+.admin-icon-grid small { font-size: .66rem; }
+.admin-action-preview .table-action-popup.is-static { position: static; transform: none; animation: none; display: inline-flex; max-width: 100%; }
+.admin-toolbar > input.admin-emoji-input { flex: none; width: 140px; min-width: 0; font-size: 1.3rem !important; text-align: center; }
+.admin-emoji-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 8px; }
+.admin-emoji { display: grid; gap: 6px; padding: 8px; border: 1px solid var(--a-line); border-radius: 12px; background: var(--a-panel-2); opacity: .6; }
+.admin-emoji.is-on { opacity: 1; background: var(--a-panel); border-color: var(--gold); }
+.admin-emoji-toggle { display: grid !important; justify-items: center; gap: 2px; padding: 6px; background: transparent; box-shadow: none; color: var(--a-text); }
+.admin-emoji-glyph { font-size: 2rem; line-height: 1.1; }
+.admin-emoji-toggle small { font-size: .68rem; }
+.admin-emoji-tools { display: flex; gap: 6px; }
+.admin-emoji-tools input { width: 100%; min-width: 0; margin: 0; padding: 4px 6px; font-size: .8rem; }
+@media (max-width: 760px) { .admin-action { grid-template-columns: 44px 1fr; } .admin-action .admin-check, .admin-action .admin-actions { grid-column: 2; justify-self: start; } }

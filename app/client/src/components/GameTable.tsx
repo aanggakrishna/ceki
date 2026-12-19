@@ -39,6 +39,7 @@ import { PlayerAvatar } from "./PlayerAvatar";
 import { RankBadge } from "./RankBadge";
 import { RankUpOverlay, shouldCelebrate } from "./RankUpOverlay";
 import { usePublicSettings, type PublicSettings } from "../lib/publicSettings";
+import { ActionIcon, useSocialLists } from "../lib/tableActions";
 import { seatAvatar } from "../lib/avatars";
 import { ShareSheet } from "./ShareSheet";
 import { SITE_URL, type ShareStatus } from "../lib/share";
@@ -54,7 +55,7 @@ import {
 import type { VisibleAction } from "../hooks/useOfflineGame";
 import type { RematchInvite } from "../hooks/useOnlineGame";
 import type { ReactNode } from "react";
-import { ArrowsOutCardinalIcon, BowlFoodIcon, CigaretteIcon, CoffeeIcon, CrownIcon, MicrophoneIcon, MicrophoneSlashIcon, PersonSimpleRunIcon, RobotIcon, SmileyIcon, SparkleIcon, XIcon } from "@phosphor-icons/react";
+import { CrownIcon, MicrophoneIcon, MicrophoneSlashIcon, RobotIcon, SmileyIcon, SparkleIcon, XIcon } from "@phosphor-icons/react";
 
 const DISCARD_ZONE = "discard-zone";
 const ARENA_DISCARD_ZONE = "arena-discard-zone";
@@ -324,7 +325,7 @@ export function GameTable({
   const [reactionOrigin, setReactionOrigin] = useState<{ id: string; x: number; y: number } | null>(null);
   const lastReactionSoundId = useRef<string | null>(null);
   const lastReactionAt = useRef(0);
-  const reactionEmojis = ["😀", "😂", "😍", "😮", "👏", "🔥", "😭", "😎"];
+  const { actions: tableActions, emojis: reactionEmojis } = useSocialLists();
   const [actionNow, setActionNow] = useState(() => Date.now());
   const [localActionCooldownUntil, setLocalActionCooldownUntil] = useState(0);
   const [localActionNotice, setLocalActionNotice] = useState<TableActionNotice | null>(null);
@@ -364,13 +365,12 @@ export function GameTable({
       window.clearTimeout(timer);
     };
   }, [remotePlayerReaction?.id, localReaction?.id, playerId]);
-  const actionCopy: Record<TableActionKind, { icon: ReactNode; title: string; line: string }> = {
-    shake: { icon: <ArrowsOutCardinalIcon size={30} weight="duotone" />, title: "Goncangkan meja", line: "Waduh, mejanya bergoyang!" },
-    coffee: { icon: <CoffeeIcon size={30} weight="duotone" />, title: "Nitip kopi", line: "Ada yang nitip kopi untuk meja!" },
-    cigarette: { icon: <CigaretteIcon size={30} weight="duotone" />, title: "Nitip rokok", line: "Rokoknya datang, jangan lupa santai!" },
-    rice: { icon: <BowlFoodIcon size={30} weight="duotone" />, title: "Nitip nasi", line: "Nasi hangat datang untuk pemain!" },
-    tingle: { icon: <PersonSimpleRunIcon size={30} weight="duotone" />, title: "Kesemutan", line: "Aduh, kaki kesemutan! Goyang dulu sebentar." },
+  // Text, icon and effect travel with each notice, so an action renamed in /admin still shows correctly.
+  const noticeLook = (notice: TableActionNotice) => {
+    const known = tableActions.find((action) => action.code === notice.kind);
+    return { line: notice.line ?? known?.line ?? "Ada aksi di meja!", icon: notice.icon ?? known?.icon, effect: notice.effect ?? known?.effect ?? "none" };
   };
+  const visibleLook = visibleActionNotice ? noticeLook(visibleActionNotice) : null;
   useEffect(() => {
     const expiresAt = tableActionCooldownUntil || localActionCooldownUntil;
     if (!expiresAt || expiresAt <= Date.now()) return;
@@ -398,7 +398,9 @@ export function GameTable({
     if (at < lastActionAt.current) return;
     lastActionAt.current = at + 12_000;
     setLocalActionCooldownUntil(lastActionAt.current);
-    setLocalActionNotice({ id: `local-${at}`, kind, playerName: me?.name ?? "Anda", at, cooldownUntil: lastActionAt.current });
+    const action = tableActions.find((item) => item.code === kind);
+    setLocalActionNotice({ id: `local-${at}`, kind, playerName: me?.name ?? "Anda", at, cooldownUntil: lastActionAt.current,
+      line: action?.line, icon: action?.icon, effect: action?.effect });
     setActionMenuOpen(false);
   }
   function sendReaction(emoji: string) {
@@ -909,9 +911,9 @@ export function GameTable({
       </div>}
       <FlyingCard fly={fly} onDone={onFlyDone} />
 
-      {visibleActionNotice && <div className={`table-action-popup ${visibleActionNotice.kind === "shake" ? "is-shake-popup" : ""}`} role="status" aria-live="polite">
-        <span aria-hidden="true">{actionCopy[visibleActionNotice.kind].icon}</span>
-        <div><strong>{actionCopy[visibleActionNotice.kind].line}</strong><small>{visibleActionNotice.playerName} · aksi meja</small></div>
+      {visibleActionNotice && visibleLook && <div className={`table-action-popup ${visibleLook.effect === "shake" ? "is-shake-popup" : ""}`} role="status" aria-live="polite">
+        <span aria-hidden="true"><ActionIcon name={visibleLook.icon} /></span>
+        <div><strong>{visibleLook.line}</strong><small>{visibleActionNotice.playerName} · aksi meja</small></div>
       </div>}
 
       <div className="status-bar">
@@ -946,7 +948,7 @@ export function GameTable({
         onDragStart={handleDragStart}
         onDragEnd={handleDragEnd}
       >
-        <div ref={tableRef} className={`table ${visibleActionNotice?.kind === "shake" ? "table-action-shake" : ""}`}>
+        <div ref={tableRef} className={`table ${visibleLook?.effect === "shake" ? "table-action-shake" : ""}`}>
           {activeReaction && reactionOrigin && reactionOrigin.id === activeReaction.id && <span key={activeReaction.id}
             className="player-reaction-float" style={{ left: reactionOrigin.x, top: reactionOrigin.y }}
             aria-label={`${activeReaction.playerName} bereaksi ${activeReaction.emoji}`}>{activeReaction.emoji}</span>}
@@ -957,14 +959,14 @@ export function GameTable({
             <button type="button" className="secondary btn-compact table-reaction-trigger" aria-expanded={reactionMenuOpen}
               aria-label={reactionMenuOpen ? "Tutup pilihan reaksi" : "Buka pilihan reaksi"} title="Pilih reaksi emoji" data-tooltip="Pilih reaksi emoji" onClick={() => setReactionMenuOpen((open) => !open)}><SmileyIcon size={24} weight="duotone" aria-hidden="true" /></button>
           </div>}
-          {visibleActionNotice?.kind === "cigarette" && <div key={visibleActionNotice.id} className="table-smoke-effect" aria-hidden="true">
+          {visibleActionNotice && visibleLook?.effect === "smoke" && <div key={visibleActionNotice.id} className="table-smoke-effect" aria-hidden="true">
             {Array.from({ length: 8 }, (_, i) => <i key={i} style={{
               top: `${12 + (i * 13) % 65}%`,
               animationDelay: `${i * .12}s`,
               width: `${32 + (i % 3) * 12}%`,
             }} />)}
           </div>}
-          {visibleActionNotice?.kind === "tingle" && <div key={visibleActionNotice.id} className="table-ants-effect" aria-hidden="true">
+          {visibleActionNotice && visibleLook?.effect === "ants" && <div key={visibleActionNotice.id} className="table-ants-effect" aria-hidden="true">
             {Array.from({ length: 14 }, (_, i) => <span className={`table-ant ant-path-${i % 3}`} key={i} style={{
               left: `${8 + (i * 23) % 80}%`, top: `${10 + (i * 17) % 75}%`,
               animationDelay: `${-(i % 5) * .22}s`,
@@ -984,10 +986,11 @@ export function GameTable({
           </div>}
           {!ended && !spectator && <div className="table-action-launcher">
             {actionMenuOpen && <div className="table-action-menu" role="menu" aria-label="Aksi meja">
-              {(Object.keys(actionCopy) as TableActionKind[]).map((kind) => <button key={kind} type="button" role="menuitem"
-                disabled={actionCooldownLeft > 0 || Boolean(busy)} onClick={() => void triggerTableAction(kind)}>
-                <span aria-hidden="true">{actionCopy[kind].icon}</span><span>{actionCopy[kind].title}</span>
+              {tableActions.map((action) => <button key={action.code} type="button" role="menuitem"
+                disabled={actionCooldownLeft > 0 || Boolean(busy)} onClick={() => void triggerTableAction(action.code)}>
+                <span aria-hidden="true"><ActionIcon name={action.icon} /></span><span>{action.title}</span>
               </button>)}
+              {tableActions.length === 0 && <small>Belum ada aksi meja yang aktif.</small>}
               {actionCooldownLeft > 0 && <small>Bisa dipakai lagi dalam {actionCooldownLeft} dtk</small>}
             </div>}
             <button type="button" className="secondary btn-compact table-action-trigger" aria-expanded={actionMenuOpen}

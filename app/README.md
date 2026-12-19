@@ -59,7 +59,7 @@ Aset kartu di-copy ke `client/public/cards` lewat `npm run copy-assets`.
 
 ## Menyiapkan Supabase dan PWA
 
-Migrasi database ada di `supabase/migrations/`. Terapkan berurutan `0001_game_persistence.sql` sampai `0013_admin_settings_store.sql` ke project Supabase sebelum menjalankan seluruh fitur. Migrasi menyiapkan profil, snapshot room, riwayat, leaderboard, pertemanan, notifikasi, check-in, tantangan harian deterministik, lokasi komunitas, avatar, dan tautan profil publik. Hasil latihan melawan bot tetap lokal dan tidak masuk riwayat atau statistik. Lokasi GPS hanya diminta setelah pemain memilih berbagi. Database membulatkan koordinat ke kisi 0,1 derajat, tidak pernah mengembalikan koordinat tersebut, dan hanya RPC pencarian sekitar yang menggunakannya. Daerah juga bisa dipilih manual. Tantangan harian berganti menurut pola enam hari yang berulang sepanjang bulan dan hadiah poin hanya klaim satu kali per tantangan/hari. Poin disiapkan sebagai progres dan kosmetik non-tunai, tidak untuk taruhan, transfer, atau penukaran uang. Kode dan nama publik tidak menampilkan email. Snapshot room berisi kartu privat dan akses klien langsung dicabut oleh RLS. Server game menggunakan service-role key.
+Migrasi database ada di `supabase/migrations/`. Terapkan berurutan `0001_game_persistence.sql` sampai `0014_table_actions_reactions.sql` ke project Supabase sebelum menjalankan seluruh fitur. Migrasi menyiapkan profil, snapshot room, riwayat, leaderboard, pertemanan, notifikasi, check-in, tantangan harian deterministik, lokasi komunitas, avatar, dan tautan profil publik. Hasil latihan melawan bot tetap lokal dan tidak masuk riwayat atau statistik. Lokasi GPS hanya diminta setelah pemain memilih berbagi. Database membulatkan koordinat ke kisi 0,1 derajat, tidak pernah mengembalikan koordinat tersebut, dan hanya RPC pencarian sekitar yang menggunakannya. Daerah juga bisa dipilih manual. Tantangan harian berganti menurut pola enam hari yang berulang sepanjang bulan dan hadiah poin hanya klaim satu kali per tantangan/hari. Poin disiapkan sebagai progres dan kosmetik non-tunai, tidak untuk taruhan, transfer, atau penukaran uang. Kode dan nama publik tidak menampilkan email. Snapshot room berisi kartu privat dan akses klien langsung dicabut oleh RLS. Server game menggunakan service-role key.
 
 Jika migrasi sebelumnya belum dijalankan, buka Supabase Dashboard → SQL Editor, lalu jalankan file migrasi satu per satu sesuai urutan. Tautan profil dan pengecualian statistik bot ada pada [0007_online_only_stats.sql](supabase/migrations/0007_online_only_stats.sql). Jika penyimpanan profil menampilkan pelanggaran constraint `profiles_avatar_style_check`, jalankan [0008_avatar_style_ids.sql](supabase/migrations/0008_avatar_style_ids.sql) di SQL Editor untuk menyelaraskan ID avatar. Jika fungsi check-in harian menampilkan kolom `current_streak` ambigu, jalankan [0009_fix_daily_checkin_ambiguity.sql](supabase/migrations/0009_fix_daily_checkin_ambiguity.sql).
 
@@ -97,6 +97,14 @@ Migrasi [0013_admin_settings_store.sql](supabase/migrations/0013_admin_settings_
   - File baru selalu punya nama acak, jadi gambar lama tidak tertimpa. File yang tidak dipakai lagi tidak dihapus otomatis.
 - **Pembelian** lewat `buy_store_product` (cek stok, rank minimal, saldo, satu per pemain). Produk yang sudah terjual hanya bisa dinonaktifkan, tidak dihapus. Motif kartu dan tema meja berlaku di layar pemilik; bingkai terlihat semua pemain.
 - **Kelola pengguna:** daftar akun Google dan tamu dengan rank, koin, statistik, detail pertandingan dan riwayat koin, serta ubah koin dengan alasan (tercatat di `coin_ledger`).
+
+### Aksi meja dan emoji reaksi (0014)
+
+Migrasi [0014_table_actions_reactions.sql](supabase/migrations/0014_table_actions_reactions.sql) memindahkan menu **Aksi** di pinggir meja dan pilihan **emoji reaksi** ke master data (`/admin` → Master Data → Aksi Meja / Emoji Reaksi).
+
+- **Aksi meja** (`table_actions`): judul di menu, pesan yang muncul di meja, ikon (30 pilihan), efek (tanpa efek, meja bergoyang, asap, semut berjalan), aktif, dan urutan. Seeder berisi 5 aksi lama (aktif) dan 5 ide baru (nonaktif). Pesan, ikon, dan efek ikut dikirim bersama aksinya, jadi semua pemain melihat hal yang sama.
+- **Emoji reaksi** (`reaction_emojis`): 28 emoji, 8 yang lama aktif. Admin menyalakan/mematikan dengan satu klik, mengatur urutan, atau menempel emoji baru.
+- Server game memuat ulang kedua daftar setiap menit dan hanya menerima aksi/emoji yang aktif. Sebelum migrasi dijalankan, daftar bawaan tetap dipakai.
 
 ### Notifikasi push Firebase
 

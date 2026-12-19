@@ -1214,8 +1214,8 @@ io.on("connection", (socket) => {
     if (room.state.phase === "waiting" || room.state.phase === "ended") {
       return ack?.({ ok: false, error: "Aksi hanya tersedia saat permainan berlangsung." });
     }
-    const allowed: TableActionKind[] = ["shake", "coffee", "cigarette", "rice", "tingle"];
-    if (!allowed.includes(payload?.kind)) return ack?.({ ok: false, error: "Aksi tidak dikenal." });
+    const action = typeof payload?.kind === "string" ? gameSettings.tableAction(payload.kind) : undefined;
+    if (!action) return ack?.({ ok: false, error: "Aksi ini sedang tidak tersedia." });
     const now = Date.now();
     if (now < room.tableActionCooldownUntil) {
       return ack?.({ ok: false, error: "Meja masih cooldown.", cooldownUntil: room.tableActionCooldownUntil });
@@ -1226,10 +1226,13 @@ io.on("connection", (socket) => {
     room.tableActionCooldownUntil = now + gameSettings.tableActionCooldownMs();
     io.to(room.code).emit("game:table-action-notice", {
       id: `${now}-${Math.random().toString(36).slice(2, 8)}`,
-      kind: payload.kind,
+      kind: action.code,
       playerName: player.name,
       at: now,
       cooldownUntil: room.tableActionCooldownUntil,
+      line: action.line,
+      icon: action.icon,
+      effect: action.effect,
     });
     ack?.({ ok: true, cooldownUntil: room.tableActionCooldownUntil });
   });
@@ -1237,8 +1240,7 @@ io.on("connection", (socket) => {
   socket.on("game:player-reaction", (payload: { emoji?: string }) => {
     const room = findRoomBySocket(socket.id);
     if (!room || room.state.phase === "waiting") return;
-    const allowed = ["😀", "😂", "😍", "😮", "👏", "🔥", "😭", "😎"];
-    if (!payload?.emoji || !allowed.includes(payload.emoji)) return;
+    if (typeof payload?.emoji !== "string" || !gameSettings.isReactionEmoji(payload.emoji)) return;
     const now = Date.now();
     if (now < (reactionCooldownBySocket.get(socket.id) ?? 0)) return;
     const playerId = room.sockets.get(socket.id)!;
