@@ -81,6 +81,8 @@ export interface PublicGameState {
   dealStartedAt?: number;
   readyAt?: number;
   quickMatchStartedAt?: number;
+  /** Ceki Kilat: how long to wait for humans before bots fill the table. */
+  quickMatchWaitMs?: number;
   players: Array<{
     id: string;
     name: string;
@@ -169,6 +171,7 @@ export interface FullGameState {
   dealStartedAt?: number;
   readyAt?: number;
   quickMatchStartedAt?: number;
+  quickMatchWaitMs?: number;
   challengeModes?: Record<string, { mecari: boolean; nyaga: boolean }>;
   players: Player[];
   currentSeat: number;

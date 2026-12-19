@@ -1,6 +1,7 @@
 import { rankOf } from "@ceki/shared";
 import { createPlayerAvatar } from "./avatars";
 import { FRAME_COLORS, frameLook } from "./frames";
+import { loadShopFrameStyles } from "./store";
 
 export const LOGO_URL = "/ceki-logo.png";
 export const SITE_URL = "https://cekibali.web.id/";
@@ -113,8 +114,10 @@ function fitText(ctx: CanvasRenderingContext2D, text: string, maxWidth: number, 
 /** Avatar with its frame (centre 540,420), the player's name, and the rank badge under it. */
 async function drawPlayerCard(ctx: CanvasRenderingContext2D, player: NonNullable<ShareStatus["player"]>) {
   const cx = 540, cy = 420, r = 136;
-  const frame = frameLook(player.frame, player.rankRp);
-  const color = frame ? FRAME_COLORS[frame.look] : "#e2c27c";
+  const shop = player.frame?.startsWith("shop-") ? (await loadShopFrameStyles()).get(player.frame) ?? null : null;
+  const tierFrame = frameLook(player.frame, player.rankRp);
+  const frame = shop ? { season: shop.style === "double" } : tierFrame;
+  const color = shop ? shop.color : tierFrame ? FRAME_COLORS[tierFrame.look] : "#e2c27c";
 
   // Frame ring with a soft glow; season frames get a double ring.
   ctx.save();

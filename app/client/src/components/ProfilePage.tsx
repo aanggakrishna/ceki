@@ -7,6 +7,7 @@ import { PlayerAvatar } from "./PlayerAvatar";
 import { RankBadge } from "./RankBadge";
 import { SeasonPanel, toMyRank, type FrameRow, type MyRank } from "./SeasonPanel";
 import { rankOf } from "@ceki/shared";
+import { usePublicSettings } from "../lib/publicSettings";
 import { AccountAccess } from "./AccountAccess";
 import { RdHeader } from "./redesign/Decor";
 import { PermissionSettings } from "./PermissionSettings";
@@ -62,6 +63,7 @@ export function ProfilePage({ onClose, onNameChange }: { onClose: () => void; on
   const [claimingDaily, setClaimingDaily] = useState(false);
   const [challenges, setChallenges] = useState<DailyChallenge[]>([]);
   const [myRank, setMyRank] = useState<MyRank | null>(null);
+  const publicSettings = usePublicSettings();
   const [frames, setFrames] = useState<FrameRow[]>([]);
   const equippedFrame = frames.find((frame) => frame.equipped)?.frame_code ?? null;
   const rankRp = myRank?.eligible ? myRank.rp : null;
@@ -447,7 +449,7 @@ export function ProfilePage({ onClose, onNameChange }: { onClose: () => void; on
         <p className="rd-hint">Login setiap hari untuk menerima koin. Bonus streak bertambah setiap 3 hari, lebih besar setiap 7 hari. Rekor streak {dailyRewards.best_streak} hari.</p>
         <p className="rd-hint">Koin tidak hangus dan nanti bisa dipakai di toko. Peringkat 3 Bulanan ditentukan oleh Poin Rank dari pertandingan online, lihat tab Musim.</p>
         <button type="button" className="rd-btn rd-btn-primary rd-btn-block" onClick={() => void claimDaily()} disabled={claimingDaily || dailyRewards.claimed_today || loading || isGuest}>
-          <GiftIcon size={18} aria-hidden="true" />{claimingDaily ? "Mengambil koin…" : dailyRewards.claimed_today ? "Hadiah hari ini sudah masuk" : "Ambil hadiah +10 koin"}
+          <GiftIcon size={18} aria-hidden="true" />{claimingDaily ? "Mengambil koin…" : dailyRewards.claimed_today ? "Hadiah hari ini sudah masuk" : `Ambil hadiah +${publicSettings.checkin_base} koin`}
         </button>
       </section>
       <h2 className="rd-section-label">Tantangan hari ini <em>koin non-tunai</em></h2>

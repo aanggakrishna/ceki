@@ -11,6 +11,7 @@ import { RankBadge } from "./components/RankBadge";
 import { LearnPage } from "./components/LearnPage";
 import { StorePage } from "./components/StorePage";
 import { RankUpOverlay } from "./components/RankUpOverlay";
+import { useApplyCosmetics } from "./lib/store";
 import type { RankMatchResult } from "@ceki/shared";
 import { ArrowClockwiseIcon, ArrowLeftIcon, ArrowRightIcon, BellIcon, BookOpenTextIcon, CaretRightIcon, StorefrontIcon, ClipboardTextIcon, ClubIcon, FilmStripIcon, SignOutIcon, GlobeIcon, HouseIcon, LightningIcon, LockSimpleIcon, MagnifyingGlassIcon, RobotIcon, ShareNetworkIcon, SignInIcon, SlidersHorizontalIcon, SparkleIcon, TextboxIcon, UserIcon, UserPlusIcon, UsersIcon, UsersThreeIcon, XIcon, CopyIcon } from "@phosphor-icons/react";
 import { supabase } from "./lib/supabase";
@@ -616,7 +617,7 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
             </span>)}
             {Array.from({ length: emptySeats }, (_, i) => <span key={i} className="rd-seat-empty" aria-hidden="true"><UserIcon size={22} /></span>)}
           </div>
-          <div className="rd-kilat-eta"><span>Perkiraan waktu tunggu</span><QuickMatchCountdown startedAt={ps.quickMatchStartedAt} /></div>
+          <div className="rd-kilat-eta"><span>Perkiraan waktu tunggu</span><QuickMatchCountdown startedAt={ps.quickMatchStartedAt} waitMs={ps.quickMatchWaitMs} /></div>
           {countdownBanner}
           {online.error && <p className="rd-error" role="alert">{online.error}</p>}
           <button type="button" className="rd-btn rd-btn-outline rd-btn-block rd-push-bottom" onClick={leaveWaiting}><XIcon size={18} aria-hidden="true" />Batalkan pencarian</button>
@@ -1197,13 +1198,13 @@ function QuickMatchIntro({ name, linked, connected, busy, error, onBack, onStart
   );
 }
 
-function QuickMatchCountdown({ startedAt }: { startedAt: number }) {
+function QuickMatchCountdown({ startedAt, waitMs = 120_000 }: { startedAt: number; waitMs?: number }) {
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(timer);
   }, []);
-  const seconds = Math.max(0, Math.ceil((startedAt + 120_000 - now) / 1000));
+  const seconds = Math.max(0, Math.ceil((startedAt + waitMs - now) / 1000));
   return <>
     <strong>{Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}</strong>
     <small>Kursi yang belum terisi diisi bot saat waktu habis.</small>
@@ -1397,6 +1398,7 @@ function TutorialOverlay({ onClose }: { onClose: () => void }) {
 }
 
 export default function App() {
+  useApplyCosmetics();
   const [tutorialOpen, setTutorialOpen] = useState(false);
   const [splashPhase, setSplashPhase] = useState<"opening" | "closing" | null>(() => {
     const lastScreen = getBrowserValue("ceki-last-screen", "session");
