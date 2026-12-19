@@ -51,7 +51,7 @@ export function DashboardTab() {
         {RANK_TIERS.map((tier) => {
           const n = Number(stats.tiers[tier.id] ?? 0);
           return <div key={tier.id}>
-            <RankBadge rp={tier.floor} compact />
+            <RankBadge rp={tier.floor} />
             <span className="admin-bar"><i style={{ width: `${tierTotal ? (n / tierTotal) * 100 : 0}%` }} /></span>
             <b>{formatNumber(n)}</b>
           </div>;
