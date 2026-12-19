@@ -3,6 +3,7 @@ import { createServer } from "node:http";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { readFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
 import express from "express";
 import cors from "cors";
 import { Server } from "socket.io";
@@ -10,8 +11,9 @@ import {
   deleteRoomSnapshot,
   loadRoomSnapshots,
   saveRoomSnapshot,
-  recordOnlineGameHistory,
-  fetchProfileAvatar,
+  recordOnlineMatch,
+  ensureCurrentSeason,
+  fetchSeatCosmetics,
   saveGameReplay,
   supabaseAdmin,
   verifySupabaseAccessToken,
@@ -34,6 +36,7 @@ import {
   type GameAction,
   type ReplayAction,
   type PublicRoomInfo,
+  type RankMatchResult,
   type RoomVisibility,
   type TableActionKind,
 } from "@ceki/shared";
@@ -47,6 +50,11 @@ const TABLE_ACTION_COOLDOWN_MS = 12_000;
  * their seat in a waiting or finished room before it is released.
  */
 const DISCONNECT_GRACE_MS = Math.max(10_000, Number(process.env.CEKI_DISCONNECT_GRACE_MS) || 5 * 60_000);
+/**
+ * A player counts as having left a game (−1 Poin Rank) only after being
+ * disconnected for this long in total during that game. Short signal drops are free.
+ */
+const LEAVE_PENALTY_AFTER_MS = Math.max(30_000, Number(process.env.CEKI_LEAVE_PENALTY_AFTER_MS) || 2 * 60_000);
 
 interface Room {
   code: string;
@@ -67,6 +75,8 @@ interface Room {
   /** Serialize asynchronous checkpoints so an old write cannot overwrite a new state. */
   persistQueue?: Promise<void>;
   resultRecorded?: boolean;
+  /** Poin Rank change of each human in the finished game, sent with every sync. */
+  rankResults?: Map<string, RankMatchResult>;
   quickMatchTimer?: ReturnType<typeof setTimeout> | null;
   /** playerId -> pending seat release after an unexpected disconnect */
   disconnectTimers?: Map<string, ReturnType<typeof setTimeout>>;
@@ -102,26 +112,68 @@ function addHumanToLobby(room: Room, player: { id: string; name: string }) {
   return added;
 }
 
-/** Copy each human's profile avatar onto their seat, then resend the table if anything changed. */
+/** Copy each human's profile avatar, frame and Poin Rank onto their seat, then resend the table if anything changed. */
 async function hydrateAvatars(io: Server, room: Room): Promise<void> {
   const humans = room.state.players.filter((player) => player.kind === "human");
-  const avatars = await Promise.all(humans.map((player) => fetchProfileAvatar(player.id).catch(() => null)));
+  const cosmetics = await fetchSeatCosmetics(humans.map((player) => player.id)).catch((error: unknown) => {
+    console.warn("Seat cosmetics unavailable:", error);
+    return new Map<string, never>();
+  });
   if (rooms.get(room.code) !== room) return;
   let changed = false;
-  humans.forEach((player, index) => {
-    const avatar = avatars[index];
+  for (const player of humans) {
+    const value = cosmetics.get(player.id);
     const seat = room.state.players.find((item) => item.id === player.id);
-    if (!avatar || !seat || (seat.avatarStyle === avatar.avatarStyle && seat.avatarSeed === avatar.avatarSeed)) return;
-    seat.avatarStyle = avatar.avatarStyle;
-    seat.avatarSeed = avatar.avatarSeed;
+    if (!value || !seat) continue;
+    if (seat.avatarStyle === value.avatarStyle && seat.avatarSeed === value.avatarSeed
+      && seat.frame === value.frame && seat.rankRp === value.rankRp) continue;
+    seat.avatarStyle = value.avatarStyle;
+    seat.avatarSeed = value.avatarSeed;
+    seat.frame = value.frame;
+    seat.rankRp = value.rankRp;
     changed = true;
-  });
+  }
   if (!changed) return;
   queueRoomSnapshot(room);
   emitRoom(io, room);
 }
 
+function isGameRunning(state: FullGameState): boolean {
+  return state.phase === "turn_choose_source" || state.phase === "turn_must_discard";
+}
+
+/**
+ * Add up how long each human is disconnected while the game runs. Called from
+ * queueRoomSnapshot, which runs after every connect, disconnect and leave.
+ */
+function trackPresence(room: Room, now = Date.now()): void {
+  const state = room.state;
+  if (!isGameRunning(state)) return;
+  const since = (state.offlineSince ??= {});
+  const total = (state.offlineMs ??= {});
+  for (const player of state.players) {
+    if (player.kind !== "human") continue;
+    const offline = player.connected === false;
+    const started = since[player.id];
+    if (offline && started == null) since[player.id] = now;
+    if (!offline && started != null) {
+      total[player.id] = (total[player.id] ?? 0) + Math.max(0, now - started);
+      delete since[player.id];
+    }
+  }
+}
+
+function offlineMsDuringGame(state: FullGameState, playerId: string, now = Date.now()): number {
+  const started = state.offlineSince?.[playerId];
+  return (state.offlineMs?.[playerId] ?? 0) + (started == null ? 0 : Math.max(0, now - started));
+}
+
 function beginReplay(room: Room): void {
+  // A fresh id per game: room codes are reused, so they cannot identify a match.
+  room.state.matchId = randomUUID();
+  room.state.offlineMs = {};
+  room.state.offlineSince = {};
+  room.rankResults = undefined;
   room.replay = {
     initial: structuredClone(room.state),
     actions: [],
@@ -342,6 +394,7 @@ function emitRoom(io: Server, room: Room): void {
       public: publicState,
       private: privateView,
       playerId,
+      rankResult: room.state.phase === "ended" ? room.rankResults?.get(playerId) ?? null : null,
     });
     io.to(socketId).emit("room:countdown", startCountdown);
   }
@@ -465,12 +518,28 @@ function recordFinishedRoom(room: Room): void {
   room.resultRecorded = true;
   persistReplay(room);
   count("finished");
-  void recordOnlineGameHistory(room.code, room.state).catch((error: unknown) => {
+  const matchId = room.state.matchId ?? null;
+  const endedAt = Date.now();
+  const leftIds = new Set(room.state.players
+    .filter((player) => player.kind === "human" && offlineMsDuringGame(room.state, player.id, endedAt) >= LEAVE_PENALTY_AFTER_MS)
+    .map((player) => player.id));
+  void recordOnlineMatch(matchId, room.code, room.state, leftIds).then((results) => {
+    if (!results.size || rooms.get(room.code) !== room || room.state.matchId !== (matchId ?? undefined)) return;
+    room.rankResults = results;
+    // Seats show the new rank right away.
+    for (const seat of room.state.players) {
+      const result = results.get(seat.id);
+      if (result?.ranked && result.rpAfter != null) seat.rankRp = result.rpAfter;
+    }
+    queueRoomSnapshot(room);
+    emitRoom(io, room);
+  }).catch((error: unknown) => {
     console.error("Riwayat pertandingan online gagal disimpan:", error);
   });
 }
 
 function queueRoomSnapshot(room: Room): void {
+  trackPresence(room);
   if (!supabaseAdmin) return;
   const write = (room.persistQueue ?? Promise.resolve())
     .catch(() => undefined)
@@ -1485,6 +1554,12 @@ async function startServer(): Promise<void> {
       // Finished rooms never restore it: their replay was already saved when the game ended.
       replay: isGameInProgress(saved.state) ? saved.replay ?? null : null,
     };
+    // Server downtime is not the players' fault: restart their offline clocks now.
+    if (isGameRunning(room.state)) {
+      const restoredAt = Date.now();
+      for (const id of Object.keys(room.state.offlineSince ?? {})) room.state.offlineSince![id] = restoredAt;
+      trackPresence(room, restoredAt);
+    }
     rooms.set(room.code, room);
     if (room.replay) registerLiveGame(room);
     if (room.state.phase === "waiting" && room.state.quickMatchStartedAt) {
@@ -1502,6 +1577,11 @@ async function startServer(): Promise<void> {
     }
   }
   startPushRelay();
+  // Closes the season that ended (archive + rewards) and opens the new quarter,
+  // even when nobody finishes a match right after midnight Bali time.
+  const rollSeason = () => void ensureCurrentSeason().catch((error: unknown) => console.error(error));
+  rollSeason();
+  setInterval(rollSeason, 60 * 60_000).unref();
   httpServer.listen(PORT, "0.0.0.0", () => {
     console.log(`Ceki server on http://0.0.0.0:${PORT}`);
   });

@@ -8,6 +8,7 @@ import type {
   PublicGameState,
   PublicRoomInfo,
   PlayerReaction,
+  RankMatchResult,
   RoomVisibility,
   TableActionKind,
   TableActionNotice,
@@ -27,6 +28,8 @@ type SyncPayload = {
   public: PublicGameState;
   private: PrivateView | null;
   playerId: string;
+  /** Poin Rank change for this player once a finished game is recorded. */
+  rankResult?: RankMatchResult | null;
 };
 
 type RoomResult = {
@@ -73,6 +76,7 @@ export function useOnlineGame() {
   const [rejoining, setRejoining] = useState(false);
   const [startCountdown, setStartCountdown] = useState<number | null>(null);
   const [rematchInvite, setRematchInvite] = useState<RematchInvite | null>(null);
+  const [rankResult, setRankResult] = useState<RankMatchResult | null>(null);
   const [tableActionNotice, setTableActionNotice] = useState<TableActionNotice | null>(null);
   const [tableActionCooldownUntil, setTableActionCooldownUntil] = useState(0);
   const [playerReaction, setPlayerReaction] = useState<PlayerReaction | null>(null);
@@ -229,6 +233,7 @@ export function useOnlineGame() {
       });
       setPrivateView(payload.private);
       setPlayerId(payload.playerId);
+      setRankResult(payload.rankResult ?? null);
       if (payload.public.roomCode && payload.playerId) {
         saveOnlineSession({
           roomCode: payload.public.roomCode,
@@ -833,6 +838,7 @@ export function useOnlineGame() {
     pause,
     resume,
     rematchInvite,
+    rankResult,
     friendPresence,
     friendGameInvite,
     watchFriends,

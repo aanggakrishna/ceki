@@ -573,6 +573,8 @@ export function toPublicState(state: FullGameState): PublicGameState {
       connected: p.connected,
       avatarStyle: p.avatarStyle ?? null,
       avatarSeed: p.avatarSeed ?? null,
+      frame: p.frame ?? null,
+      rankRp: p.kind === "human" ? p.rankRp ?? null : null,
     })),
     currentSeat: state.currentSeat,
     stockCount: state.stock.length,
