@@ -1,4 +1,4 @@
-import { DEFAULT_REACTION_EMOJIS, DEFAULT_TABLE_ACTIONS, type TableActionDef, type TableActionEffect } from "@ceki/shared";
+import { DEFAULT_REACTION_EMOJIS, DEFAULT_TABLE_ACTIONS, DEFAULT_TABLE_SOUNDS, type TableActionDef, type TableActionEffect, type TableSoundDef } from "@ceki/shared";
 import { supabaseAdmin } from "./supabase.js";
 
 /**
@@ -14,6 +14,10 @@ const DEFAULTS = {
   spectate_delay_sec: Math.round((Number(process.env.CEKI_SPECTATE_DELAY_MS) || 60_000) / 1000),
   bot_think_ms: 900,
   bot_between_actions_ms: 1100,
+  sound_cooldown_sec: 8,
+  // Booleans are stored as 1/0 here.
+  sounds_enabled: 1,
+  action_sounds_enabled: 1,
 };
 type SettingKey = keyof typeof DEFAULTS;
 
@@ -23,6 +27,7 @@ let values: Record<SettingKey, number> = { ...DEFAULTS };
 let botNames = DEFAULT_BOT_NAMES;
 let tableActions = new Map(DEFAULT_TABLE_ACTIONS.map((action) => [action.code, action]));
 let reactionEmojis = new Set(DEFAULT_REACTION_EMOJIS);
+let tableSounds = new Map(DEFAULT_TABLE_SOUNDS.map((sound) => [sound.code, sound]));
 const EFFECTS: TableActionEffect[] = ["none", "shake", "smoke", "ants"];
 
 function setting(key: SettingKey, min: number): number {
@@ -43,6 +48,10 @@ export const gameSettings = {
   tableAction: (code: string): TableActionDef | undefined => tableActions.get(code),
   /** Active emoji reactions from master data (reaction_emojis). */
   isReactionEmoji: (emoji: string) => reactionEmojis.has(emoji),
+  /** Active soundboard sound (table_sounds, migration 0015); undefined when sounds are switched off. */
+  tableSound: (code: string): TableSoundDef | undefined => values.sounds_enabled ? tableSounds.get(code) : undefined,
+  soundCooldownMs: () => setting("sound_cooldown_sec", 1) * 1000,
+  actionSoundsEnabled: () => Boolean(values.action_sounds_enabled),
 };
 
 async function refresh(): Promise<void> {
@@ -53,6 +62,11 @@ async function refresh(): Promise<void> {
     supabaseAdmin.from("table_actions").select("code,title,line,icon,effect").eq("is_active", true),
     supabaseAdmin.from("reaction_emojis").select("emoji").eq("is_active", true),
   ]);
+  // sound_path arrives with migration 0015; read it separately so 0014 alone still works.
+  const [actionSounds, sounds] = await Promise.all([
+    supabaseAdmin.from("table_actions").select("code,sound_path").eq("is_active", true),
+    supabaseAdmin.from("table_sounds").select("code,name,sound_path,emoji").eq("is_active", true),
+  ]);
   // Missing tables (migration 0014 not applied) keep the built-in lists.
   if (!actions.error) {
     tableActions = new Map((actions.data ?? []).map((row) => [String(row.code), {
@@ -61,10 +75,21 @@ async function refresh(): Promise<void> {
     }]));
   }
   if (!emojis.error) reactionEmojis = new Set((emojis.data ?? []).map((row) => String(row.emoji)));
+  if (!actions.error && !actionSounds.error) {
+    for (const row of actionSounds.data ?? []) {
+      const action = tableActions.get(String(row.code));
+      if (action) action.sound_path = row.sound_path ? String(row.sound_path) : null;
+    }
+  }
+  if (!sounds.error) {
+    tableSounds = new Map((sounds.data ?? []).map((row) => [String(row.code), {
+      code: String(row.code), name: String(row.name), sound_path: String(row.sound_path), emoji: row.emoji ? String(row.emoji) : null,
+    }]));
+  }
   if (settings.error) throw new Error(`Settings read failed: ${settings.error.message}`);
   const next = { ...DEFAULTS };
   for (const row of settings.data ?? []) {
-    const n = Number(row.value);
+    const n = typeof row.value === "boolean" ? Number(row.value) : Number(row.value);
     if (row.key in next && Number.isFinite(n)) next[row.key as SettingKey] = n;
   }
   values = next;

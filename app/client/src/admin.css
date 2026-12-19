@@ -181,3 +181,14 @@
 .admin-emoji-tools { display: flex; gap: 6px; }
 .admin-emoji-tools input { width: 100%; min-width: 0; margin: 0; padding: 4px 6px; font-size: .8rem; }
 @media (max-width: 760px) { .admin-action { grid-template-columns: 44px 1fr; } .admin-action .admin-check, .admin-action .admin-actions { grid-column: 2; justify-self: start; } }
+
+/* Master Data → Suara */
+.admin-action { grid-template-columns: 52px 1fr auto auto auto; }
+.admin-sound-field { display: grid; gap: 6px; }
+.admin-sound-field select { width: auto; margin: 0; }
+.admin-sound-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 8px; }
+.admin-sound { display: grid; grid-template-columns: 64px 1fr auto; align-items: center; gap: 10px; padding: 10px; border: 1px solid var(--a-line); border-radius: 12px; background: var(--a-panel-2); opacity: .65; }
+.admin-sound.is-on { opacity: 1; background: var(--a-panel); }
+.admin-sound .admin-actions { grid-column: 2 / -1; justify-content: flex-start; }
+.admin-sound-play { display: grid !important; justify-items: center; gap: 2px; width: 60px; height: 60px; padding: 4px; border-radius: 14px; background: var(--a-panel-2); color: var(--gold); box-shadow: none; grid-row: span 2; }
+@media (max-width: 760px) { .admin-action { grid-template-columns: 44px 1fr; } .admin-action > button.admin-icon-btn { grid-column: 2; justify-self: start; } }

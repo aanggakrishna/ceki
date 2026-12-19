@@ -3033,3 +3033,22 @@ h1,h2,h3 { font-family:var(--font-ui); }
   .spectator-row { flex-wrap: wrap; }
   .spectator-players { order: 3; flex-basis: 100%; }
 }
+
+/* Soundboard: speaker button next to the emoji button. */
+.table-sound-launcher { position:absolute; z-index:56; left:66px; bottom:12px; }
+.table-sound-trigger { position:relative; width:46px; min-height:46px; padding:6px; border-radius:50%; border-color:#b98c43; color:#ffebbc; }
+.table-sound-trigger.is-muted { color:#9fb3aa; }
+.table-sound-cooldown { position:absolute; top:-5px; right:-5px; min-width:20px; height:20px; padding:0 5px; border-radius:999px; background:#e8c36a; color:#10241c; font:800 .68rem/20px sans-serif; font-style:normal; }
+.table-sound-menu { position:absolute; left:-54px; bottom:54px; width:min(280px,82vw); display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; padding:8px; border:1px solid rgba(237,202,131,.5); border-radius:17px; background:#08221c; box-shadow:0 12px 38px #0008; }
+.table-sound-menu > button { display:grid; justify-items:center; gap:2px; min-height:58px; padding:6px 4px; border:1px solid transparent; border-radius:12px; background:#123b30; box-shadow:none; color:#f7ecd0; }
+.table-sound-menu > button span { font-size:1.35rem; line-height:1; }
+.table-sound-menu > button small { overflow:hidden; max-width:100%; font-size:.66rem; text-overflow:ellipsis; white-space:nowrap; }
+.table-sound-menu > button:hover:not(:disabled) { border-color:var(--gold); transform:translateY(-2px); }
+.table-sound-menu > button:disabled { opacity:.45; }
+.table-sound-footer { grid-column:1 / -1; display:flex; align-items:center; justify-content:space-between; gap:6px; padding-top:4px; color:#9fb3aa; font-size:.66rem; }
+.table-sound-mute { display:inline-flex; align-items:center; gap:4px; min-height:28px; padding:4px 8px; border:1px solid rgba(237,202,131,.35); border-radius:999px; background:transparent; box-shadow:none; color:#f3dfad; font-size:.66rem; }
+.table-sound-mute[aria-pressed=true] { background:rgba(232,195,106,.18); }
+.table-sound-toast { position:absolute; z-index:57; left:50%; top:12px; display:flex; align-items:center; gap:6px; padding:6px 12px; transform:translateX(-50%); border:1px solid rgba(237,202,131,.45); border-radius:999px; background:#08221cdd; color:#f7ecd0; font-size:.78rem; white-space:nowrap; animation:table-sound-toast 2.2s ease both; pointer-events:none; }
+.table-sound-toast svg { color:#e8c36a; }
+@keyframes table-sound-toast { 0% { opacity:0; transform:translate(-50%,-6px); } 12%,80% { opacity:1; transform:translate(-50%,0); } 100% { opacity:0; } }
+@media (prefers-reduced-motion:reduce) { .table-sound-toast { animation:none; } }

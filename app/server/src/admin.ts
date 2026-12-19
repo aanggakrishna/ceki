@@ -1,6 +1,6 @@
 import express from "express";
 import { createHash } from "node:crypto";
-import { MAX_UPLOAD_BYTES, saveImage, UploadError } from "./storage.js";
+import { MAX_UPLOAD_BYTES, saveAudio, saveImage, UploadError } from "./storage.js";
 import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -104,14 +104,16 @@ export function management(active: () => number, notify: () => void) {
   });
   // Store product image. The admin page compresses it to WebP in the browser first;
   // the bytes are checked here and saved to the storage folder (see storage.ts).
+  // ?kind=audio for sounds (table actions, soundboard); the file type is checked from its bytes.
   api.post("/admin/upload",
-    express.raw({ type: ["image/webp", "image/png", "image/jpeg"], limit: MAX_UPLOAD_BYTES }),
+    express.raw({ type: () => true, limit: MAX_UPLOAD_BYTES }),
     async (req, res, next) => {
-      if (!Buffer.isBuffer(req.body) || !req.body.length) return void res.status(400).json({ error: "Kirim file gambar WebP, PNG, atau JPG." });
+      if (!Buffer.isBuffer(req.body) || !req.body.length) return void res.status(400).json({ error: "Kirim file yang akan diunggah." });
       try {
-        const folder = typeof req.query.folder === "string" ? req.query.folder : "store";
-        const name = typeof req.query.name === "string" ? req.query.name : "gambar";
-        res.status(201).json(await saveImage(req.body, folder, name));
+        const audio = req.query.kind === "audio";
+        const folder = typeof req.query.folder === "string" ? req.query.folder : audio ? "sounds" : "store";
+        const name = typeof req.query.name === "string" ? req.query.name : audio ? "suara" : "gambar";
+        res.status(201).json(await (audio ? saveAudio : saveImage)(req.body, folder, name));
       } catch (error) {
         if (error instanceof UploadError) return void res.status(400).json({ error: error.message });
         next(error);

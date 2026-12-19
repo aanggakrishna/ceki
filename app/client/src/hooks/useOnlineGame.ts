@@ -12,6 +12,7 @@ import type {
   RoomVisibility,
   TableActionKind,
   TableActionNotice,
+  TableSoundNotice,
 } from "@ceki/shared";
 import {
   clearOnlineSession,
@@ -78,6 +79,8 @@ export function useOnlineGame() {
   const [rematchInvite, setRematchInvite] = useState<RematchInvite | null>(null);
   const [rankResult, setRankResult] = useState<RankMatchResult | null>(null);
   const [tableActionNotice, setTableActionNotice] = useState<TableActionNotice | null>(null);
+  const [tableSoundNotice, setTableSoundNotice] = useState<TableSoundNotice | null>(null);
+  const [soundCooldownUntil, setSoundCooldownUntil] = useState(0);
   const [tableActionCooldownUntil, setTableActionCooldownUntil] = useState(0);
   const [playerReaction, setPlayerReaction] = useState<PlayerReaction | null>(null);
   const [voiceOn, setVoiceOn] = useState(false);
@@ -194,6 +197,12 @@ export function useOnlineGame() {
       setTableActionCooldownUntil(notice.cooldownUntil + offset);
     });
     socket.on("game:player-reaction", (reaction: PlayerReaction) => setPlayerReaction(reaction));
+    socket.on("game:sound-notice", (notice: TableSoundNotice) => {
+      // Server clock → local clock, like table actions.
+      const offset = Date.now() - notice.at;
+      setTableSoundNotice({ ...notice, at: Date.now(), cooldownUntil: notice.cooldownUntil + offset });
+      setSoundCooldownUntil(notice.cooldownUntil + offset);
+    });
     socket.on("voice:hello", (payload: { playerId: string; playerName: string }) => voiceHelloRef.current(payload));
     socket.on("voice:signal", (payload: VoiceSignalPayload) => voiceSignalRef.current(payload));
     socket.on("connect", () => {
@@ -624,6 +633,18 @@ export function useOnlineGame() {
     });
   }, [rejoining]);
 
+  const sendTableSound = useCallback((code: string): Promise<boolean> => {
+    const socket = socketRef.current;
+    if (!socket?.connected || rejoining) return Promise.resolve(false);
+    return new Promise((resolve) => {
+      socket.emit("game:sound", { code }, (res: { ok: boolean; error?: string }) => {
+        if (!res?.ok) { setError(res?.error ?? "Suara belum bisa diputar."); resolve(false); return; }
+        setError(null);
+        resolve(true);
+      });
+    });
+  }, [rejoining]);
+
   const sendPlayerReaction = useCallback((emoji: string): boolean => {
     const socket = socketRef.current;
     if (!socket?.connected || rejoining) return false;
@@ -831,6 +852,9 @@ export function useOnlineGame() {
     tableActionCooldownUntil,
     playerReaction,
     sendPlayerReaction,
+    tableSoundNotice,
+    soundCooldownUntil,
+    sendTableSound,
     voiceOn,
     voiceBusy,
     voiceError,

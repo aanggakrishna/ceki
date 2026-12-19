@@ -63,6 +63,8 @@ interface Room {
   startTimer: ReturnType<typeof setInterval> | null;
   startDeadlineAt: number | null;
   tableActionCooldownUntil: number;
+  /** Soundboard cooldown for the whole table. */
+  soundCooldownUntil?: number;
   rematchRoomCode?: string;
   /** Pending server-side bot move, if any. */
   botTimer?: ReturnType<typeof setTimeout> | null;
@@ -1233,8 +1235,33 @@ io.on("connection", (socket) => {
       line: action.line,
       icon: action.icon,
       effect: action.effect,
+      soundPath: gameSettings.actionSoundsEnabled() ? action.sound_path ?? null : null,
     });
     ack?.({ ok: true, cooldownUntil: room.tableActionCooldownUntil });
+  });
+
+  // Soundboard: one sound per table at a time, then a cooldown (Setting → Suara).
+  socket.on("game:sound", (payload: { code?: string }, ack?: (r: unknown) => void) => {
+    const room = findRoomBySocket(socket.id);
+    if (!room || room.state.phase === "waiting") return ack?.({ ok: false, error: "Suara hanya bisa dipakai saat bermain." });
+    const sound = typeof payload?.code === "string" ? gameSettings.tableSound(payload.code) : undefined;
+    if (!sound) return ack?.({ ok: false, error: "Suara ini sedang tidak tersedia." });
+    const now = Date.now();
+    if (now < (room.soundCooldownUntil ?? 0)) return ack?.({ ok: false, error: "Tunggu sebentar.", cooldownUntil: room.soundCooldownUntil });
+    const playerId = room.sockets.get(socket.id)!;
+    const player = room.state.players.find((item) => item.id === playerId);
+    if (!player) return ack?.({ ok: false, error: "Pemain tidak ditemukan di meja." });
+    room.soundCooldownUntil = now + gameSettings.soundCooldownMs();
+    io.to(room.code).emit("game:sound-notice", {
+      id: `${now}-${Math.random().toString(36).slice(2, 8)}`,
+      code: sound.code,
+      name: sound.name,
+      soundPath: sound.sound_path,
+      playerName: player.name,
+      at: now,
+      cooldownUntil: room.soundCooldownUntil,
+    });
+    ack?.({ ok: true, cooldownUntil: room.soundCooldownUntil });
   });
 
   socket.on("game:player-reaction", (payload: { emoji?: string }) => {

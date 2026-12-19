@@ -31,6 +31,7 @@ import type {
   TableActionNotice,
   PlayerReaction,
   RankMatchResult,
+  TableSoundNotice,
   WaitingType,
 } from "@ceki/shared";
 import { rankOf } from "@ceki/shared";
@@ -40,6 +41,7 @@ import { RankBadge } from "./RankBadge";
 import { RankUpOverlay, shouldCelebrate } from "./RankUpOverlay";
 import { usePublicSettings, type PublicSettings } from "../lib/publicSettings";
 import { ActionIcon, useSocialLists } from "../lib/tableActions";
+import { playTableSound, useTableSoundMuted, useTableSounds } from "../lib/tableSounds";
 import { seatAvatar } from "../lib/avatars";
 import { ShareSheet } from "./ShareSheet";
 import { SITE_URL, type ShareStatus } from "../lib/share";
@@ -55,7 +57,7 @@ import {
 import type { VisibleAction } from "../hooks/useOfflineGame";
 import type { RematchInvite } from "../hooks/useOnlineGame";
 import type { ReactNode } from "react";
-import { CrownIcon, MicrophoneIcon, MicrophoneSlashIcon, RobotIcon, SmileyIcon, SparkleIcon, XIcon } from "@phosphor-icons/react";
+import { CrownIcon, MicrophoneIcon, MicrophoneSlashIcon, RobotIcon, SmileyIcon, SparkleIcon, SpeakerHighIcon, SpeakerSlashIcon, XIcon } from "@phosphor-icons/react";
 
 const DISCARD_ZONE = "discard-zone";
 const ARENA_DISCARD_ZONE = "arena-discard-zone";
@@ -88,6 +90,10 @@ interface Props {
   tableActionCooldownUntil?: number;
   playerReaction?: PlayerReaction | null;
   onPlayerReaction?: (emoji: string) => boolean;
+  /** Soundboard (online tables). Offline play plays the sound locally. */
+  tableSoundNotice?: TableSoundNotice | null;
+  soundCooldownUntil?: number;
+  onTableSound?: (code: string) => boolean | Promise<boolean>;
   voiceOn?: boolean;
   voiceBusy?: boolean;
   voiceError?: string;
@@ -307,6 +313,9 @@ export function GameTable({
   tableActionCooldownUntil = 0,
   playerReaction: remotePlayerReaction = null,
   onPlayerReaction,
+  tableSoundNotice = null,
+  soundCooldownUntil = 0,
+  onTableSound,
   voiceOn = false,
   voiceBusy = false,
   voiceError = "",
@@ -326,6 +335,13 @@ export function GameTable({
   const lastReactionSoundId = useRef<string | null>(null);
   const lastReactionAt = useRef(0);
   const { actions: tableActions, emojis: reactionEmojis } = useSocialLists();
+  const tableSounds = useTableSounds();
+  const soundRules = usePublicSettings();
+  const [soundsMuted, setSoundsMuted] = useTableSoundMuted();
+  const [soundMenuOpen, setSoundMenuOpen] = useState(false);
+  const [localSoundCooldownUntil, setLocalSoundCooldownUntil] = useState(0);
+  const [visibleSound, setVisibleSound] = useState<{ id: string; name: string; playerName: string } | null>(null);
+  const lastSoundId = useRef<string | null>(null);
   const [actionNow, setActionNow] = useState(() => Date.now());
   const [localActionCooldownUntil, setLocalActionCooldownUntil] = useState(0);
   const [localActionNotice, setLocalActionNotice] = useState<TableActionNotice | null>(null);
@@ -368,7 +384,8 @@ export function GameTable({
   // Text, icon and effect travel with each notice, so an action renamed in /admin still shows correctly.
   const noticeLook = (notice: TableActionNotice) => {
     const known = tableActions.find((action) => action.code === notice.kind);
-    return { line: notice.line ?? known?.line ?? "Ada aksi di meja!", icon: notice.icon ?? known?.icon, effect: notice.effect ?? known?.effect ?? "none" };
+    return { line: notice.line ?? known?.line ?? "Ada aksi di meja!", icon: notice.icon ?? known?.icon, effect: notice.effect ?? known?.effect ?? "none",
+      sound: notice.soundPath !== undefined ? notice.soundPath : known?.sound_path ?? null };
   };
   const visibleLook = visibleActionNotice ? noticeLook(visibleActionNotice) : null;
   useEffect(() => {
@@ -383,10 +400,47 @@ export function GameTable({
   }, [tableActionCooldownUntil, localActionCooldownUntil]);
   useEffect(() => {
     if (!activeActionNotice) return;
+    if (soundRules.action_sounds_enabled) playTableSound(noticeLook(activeActionNotice).sound, soundRules.sound_volume_percent);
     setVisibleActionNotice(activeActionNotice);
     const timer = window.setTimeout(() => setVisibleActionNotice((current) => current?.id === activeActionNotice.id ? null : current), 3000);
     return () => window.clearTimeout(timer);
   }, [activeActionNotice?.id]);
+  // Soundboard: play every sound someone at the table sends (once per notice).
+  useEffect(() => {
+    if (!tableSoundNotice || lastSoundId.current === tableSoundNotice.id) return;
+    lastSoundId.current = tableSoundNotice.id;
+    playTableSound(tableSoundNotice.soundPath, soundRules.sound_volume_percent);
+    setVisibleSound({ id: tableSoundNotice.id, name: tableSoundNotice.name, playerName: tableSoundNotice.playerName });
+  }, [tableSoundNotice?.id]);
+  useEffect(() => {
+    if (!visibleSound) return;
+    const timer = window.setTimeout(() => setVisibleSound((current) => current?.id === visibleSound.id ? null : current), 2200);
+    return () => window.clearTimeout(timer);
+  }, [visibleSound?.id]);
+  const soundCooldownLeft = Math.max(0, Math.ceil(((soundCooldownUntil || localSoundCooldownUntil) - actionNow) / 1000));
+  useEffect(() => {
+    const expiresAt = soundCooldownUntil || localSoundCooldownUntil;
+    if (!expiresAt || expiresAt <= Date.now()) return;
+    const timer = window.setInterval(() => {
+      const current = Date.now();
+      setActionNow(current);
+      if (current >= expiresAt) window.clearInterval(timer);
+    }, 250);
+    return () => window.clearInterval(timer);
+  }, [soundCooldownUntil, localSoundCooldownUntil]);
+  async function triggerTableSound(sound: { code: string; name: string; sound_path: string }) {
+    if (soundCooldownLeft > 0 || ended) return;
+    if (onTableSound) {
+      if (await onTableSound(sound.code)) setSoundMenuOpen(false);
+      return;
+    }
+    const at = Date.now();
+    setLocalSoundCooldownUntil(at + soundRules.sound_cooldown_sec * 1000);
+    playTableSound(sound.sound_path, soundRules.sound_volume_percent);
+    setVisibleSound({ id: `local-${at}`, name: sound.name, playerName: me?.name ?? "Anda" });
+    setSoundMenuOpen(false);
+  }
+
   async function triggerTableAction(kind: TableActionKind) {
     if (actionCooldownLeft > 0 || ended || busy) return;
     if (onTableAction) {
@@ -957,7 +1011,30 @@ export function GameTable({
               {reactionEmojis.map((emoji) => <button type="button" key={emoji} role="menuitem" aria-label={`Kirim reaksi ${emoji}`} onClick={() => sendReaction(emoji)}>{emoji}</button>)}
             </div>}
             <button type="button" className="secondary btn-compact table-reaction-trigger" aria-expanded={reactionMenuOpen}
-              aria-label={reactionMenuOpen ? "Tutup pilihan reaksi" : "Buka pilihan reaksi"} title="Pilih reaksi emoji" data-tooltip="Pilih reaksi emoji" onClick={() => setReactionMenuOpen((open) => !open)}><SmileyIcon size={24} weight="duotone" aria-hidden="true" /></button>
+              aria-label={reactionMenuOpen ? "Tutup pilihan reaksi" : "Buka pilihan reaksi"} title="Pilih reaksi emoji" data-tooltip="Pilih reaksi emoji" onClick={() => { setReactionMenuOpen((open) => !open); setSoundMenuOpen(false); }}><SmileyIcon size={24} weight="duotone" aria-hidden="true" /></button>
+          </div>}
+          {!ended && !spectator && soundRules.sounds_enabled && tableSounds.length > 0 && <div className="table-sound-launcher">
+            {soundMenuOpen && <div className="table-sound-menu" role="menu" aria-label="Pilih suara">
+              {tableSounds.map((sound) => <button type="button" key={sound.code} role="menuitem" disabled={soundCooldownLeft > 0}
+                onClick={() => void triggerTableSound(sound)} aria-label={`Putar suara ${sound.name}`}>
+                <span aria-hidden="true">{sound.emoji || "🔊"}</span><small>{sound.name}</small>
+              </button>)}
+              <div className="table-sound-footer">
+                {soundCooldownLeft > 0 ? <small>Bisa lagi dalam {soundCooldownLeft} dtk</small> : <small>Semua pemain mendengar suaramu.</small>}
+                <button type="button" className="table-sound-mute" aria-pressed={soundsMuted} onClick={() => setSoundsMuted(!soundsMuted)}>
+                  {soundsMuted ? <SpeakerSlashIcon size={15} aria-hidden="true" /> : <SpeakerHighIcon size={15} aria-hidden="true" />}{soundsMuted ? "Suara dibisukan" : "Bisukan di HP-ku"}
+                </button>
+              </div>
+            </div>}
+            <button type="button" className={`secondary btn-compact table-sound-trigger ${soundsMuted ? "is-muted" : ""}`} aria-expanded={soundMenuOpen}
+              aria-label={soundMenuOpen ? "Tutup pilihan suara" : "Buka pilihan suara"} title="Putar suara" data-tooltip={soundCooldownLeft > 0 ? `Suara · ${soundCooldownLeft} dtk` : "Putar suara"}
+              onClick={() => { setSoundMenuOpen((open) => !open); setReactionMenuOpen(false); }}>
+              {soundsMuted ? <SpeakerSlashIcon size={22} weight="duotone" aria-hidden="true" /> : <SpeakerHighIcon size={22} weight="duotone" aria-hidden="true" />}
+              {soundCooldownLeft > 0 && <i className="table-sound-cooldown">{soundCooldownLeft}</i>}
+            </button>
+          </div>}
+          {visibleSound && <div key={visibleSound.id} className="table-sound-toast" role="status" aria-live="polite">
+            <SpeakerHighIcon size={16} weight="fill" aria-hidden="true" /><span><strong>{visibleSound.playerName}</strong> memutar {visibleSound.name}</span>
           </div>}
           {visibleActionNotice && visibleLook?.effect === "smoke" && <div key={visibleActionNotice.id} className="table-smoke-effect" aria-hidden="true">
             {Array.from({ length: 8 }, (_, i) => <i key={i} style={{
