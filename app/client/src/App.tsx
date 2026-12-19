@@ -8,7 +8,11 @@ import { AccountAccess } from "./components/AccountAccess";
 import { ProfileSetup } from "./components/ProfileSetup";
 import { PlayerAvatar } from "./components/PlayerAvatar";
 import { RankBadge } from "./components/RankBadge";
-import { ArrowClockwiseIcon, ArrowLeftIcon, ArrowRightIcon, BellIcon, BookOpenTextIcon, CardsThreeIcon, CaretRightIcon, ClipboardTextIcon, ClubIcon, FilmStripIcon, SignOutIcon, GlobeIcon, HouseIcon, LightningIcon, LockSimpleIcon, MagnifyingGlassIcon, RobotIcon, ShareNetworkIcon, SignInIcon, SlidersHorizontalIcon, SparkleIcon, TextboxIcon, UserIcon, UserPlusIcon, UsersIcon, UsersThreeIcon, XIcon, CopyIcon } from "@phosphor-icons/react";
+import { LearnPage } from "./components/LearnPage";
+import { StorePage } from "./components/StorePage";
+import { RankUpOverlay } from "./components/RankUpOverlay";
+import type { RankMatchResult } from "@ceki/shared";
+import { ArrowClockwiseIcon, ArrowLeftIcon, ArrowRightIcon, BellIcon, BookOpenTextIcon, CaretRightIcon, StorefrontIcon, ClipboardTextIcon, ClubIcon, FilmStripIcon, SignOutIcon, GlobeIcon, HouseIcon, LightningIcon, LockSimpleIcon, MagnifyingGlassIcon, RobotIcon, ShareNetworkIcon, SignInIcon, SlidersHorizontalIcon, SparkleIcon, TextboxIcon, UserIcon, UserPlusIcon, UsersIcon, UsersThreeIcon, XIcon, CopyIcon } from "@phosphor-icons/react";
 import { supabase } from "./lib/supabase";
 import type { GameInviteRow } from "./components/CommunityPage";
 import { AdSpace } from "./components/AdSpace";
@@ -32,6 +36,8 @@ import {
 
 type Screen =
   | "catalog"
+  | "learn"
+  | "store"
   | "profile"
   | "community"
   | "home"
@@ -46,10 +52,10 @@ type Screen =
   | "replay"
   | "live";
 
-const SCREENS: Screen[] = ["home", "catalog", "profile", "community", "offline-setup", "offline-play", "online-lobby", "online-play", "join-link", "shared-profile", "quick-match", "notifications", "replay", "live"];
+const SCREENS: Screen[] = ["home", "catalog", "learn", "store", "profile", "community", "offline-setup", "offline-play", "online-lobby", "online-play", "join-link", "shared-profile", "quick-match", "notifications", "replay", "live"];
 const ROOM_CODE_LENGTH = 4;
 const ROOM_CODE_PATTERN = /[^A-HJ-NP-Z2-9]/g;
-type NavTab = "home" | "catalog" | "public" | "community" | "profile";
+type NavTab = "home" | "store" | "public" | "community" | "profile";
 
 const CommunityPage = lazy(() => import("./components/CommunityPage").then((module) => ({ default: module.CommunityPage })));
 const FriendInviteModal = lazy(() => import("./components/CommunityPage").then((module) => ({ default: module.FriendInviteModal })));
@@ -247,7 +253,7 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
   useEffect(() => {
     if (!online.inRoom) return;
     if (screen === "offline-play" || screen === "offline-setup") return;
-    if (screen === "profile" || screen === "catalog" || screen === "community" || screen === "notifications" || screen === "replay" || screen === "live") return;
+    if (screen === "profile" || screen === "catalog" || screen === "learn" || screen === "store" || screen === "community" || screen === "notifications" || screen === "replay" || screen === "live") return;
     if (online.publicState?.phase === "waiting") {
       setScreen("online-lobby");
     } else if (
@@ -373,11 +379,11 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
   const authPromptLayer = accountPromptVersion > 0 && !["home", "online-lobby", "join-link"].includes(screen)
     ? <AccountAccess openRequest={accountPromptVersion} hideTrigger />
     : null;
-  const navActive: NavTab | null = screen === "catalog" ? "catalog"
+  const navActive: NavTab | null = screen === "store" ? "store"
     : screen === "community" ? "community"
     : screen === "profile" || screen === "shared-profile" ? "profile"
     : screen === "replay" || screen === "live" || (screen === "online-lobby" && (online.inRoom || lobbyMode === "public")) ? "public"
-    : screen === "home" || screen === "quick-match" || screen === "offline-setup" || screen === "online-lobby" ? "home"
+    : screen === "home" || screen === "learn" || screen === "catalog" || screen === "quick-match" || screen === "offline-setup" || screen === "online-lobby" ? "home"
     : null;
   const navigate = (tab: NavTab) => {
     if (tab === "public") openPublicTables();
@@ -604,7 +610,10 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
           <p className="rd-kilat-copy">Menyiapkan meja lima pemain untukmu.</p>
           <span className={`rd-status-pill ${online.connected ? "is-on" : ""}`} role="status"><i />{ps.players.length} dari 5 kursi terisi</span>
           <div className="rd-kilat-seats">
-            {ps.players.map((p) => <PlayerAvatar key={p.id} name={p.name} {...seatAvatar(p)} className="rd-seat-avatar" />)}
+            {ps.players.map((p) => <span key={p.id} className="rd-kilat-seat">
+              <PlayerAvatar name={p.name} {...seatAvatar(p)} className="rd-seat-avatar" />
+              <RankBadge rp={p.rankRp} compact />
+            </span>)}
             {Array.from({ length: emptySeats }, (_, i) => <span key={i} className="rd-seat-empty" aria-hidden="true"><UserIcon size={22} /></span>)}
           </div>
           <div className="rd-kilat-eta"><span>Perkiraan waktu tunggu</span><QuickMatchCountdown startedAt={ps.quickMatchStartedAt} /></div>
@@ -1074,7 +1083,9 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
 
   if (screen === "profile") return withMobileNav(<ProfilePage onClose={() => setScreen("home")} onNameChange={saveName} />);
   if (screen === "shared-profile" && sharedProfileCode) return withMobileNav(<SharedProfilePage playerCode={sharedProfileCode} onClose={() => setScreen("home")} />);
-  if (screen === "catalog") return withMobileNav(<CardCatalog onClose={() => setScreen("home")} />);
+  if (screen === "catalog") return withMobileNav(<CardCatalog onClose={() => setScreen("learn")} />);
+  if (screen === "learn") return withMobileNav(<LearnPage onClose={() => setScreen("home")} onOpenTutorial={onOpenTutorial} onOpenCards={() => setScreen("catalog")} />);
+  if (screen === "store") return withMobileNav(<StorePage onClose={() => setScreen("home")} />);
   if (screen === "notifications") return withMobileNav(<NotificationCenter onClose={() => setScreen("home")} onUnreadCountChange={setUnreadNotifications} onJoinRoom={joinRoomByCode} />);
   if (screen === "community") return withMobileNav(<CommunityPage
     onClose={() => setScreen("home")}
@@ -1131,8 +1142,7 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
         </button>
       </div>
       <nav className="rd-home-links" aria-label="Panduan dan akun">
-        <button type="button" onClick={onOpenTutorial}><SparkleIcon size={17} aria-hidden="true" />Cara main</button>
-        <a href="/cara-main.html"><BookOpenTextIcon size={17} aria-hidden="true" />Panduan &amp; aturan</a>
+        <button type="button" onClick={() => setScreen("learn")}><BookOpenTextIcon size={17} aria-hidden="true" />Cara bermain &amp; kartu</button>
         <AccountAccess onOpenProfile={() => setScreen("profile")} openRequest={accountPromptVersion} hideTrigger={accountLinked} />
       </nav>
       <p className="rd-culture-note">
@@ -1165,7 +1175,10 @@ function QuickMatchIntro({ name, linked, connected, busy, error, onBack, onStart
       <p className="rd-kilat-copy">Cari lawan secara otomatis dan langsung main!</p>
       <span className={`rd-status-pill ${connected ? "is-on" : ""}`} role="status"><i />{connected ? "Siap mencarikan lawan…" : "Menghubungkan ke server…"}</span>
       <div className="rd-kilat-seats" aria-label="Kursi meja Ceki Kilat">
-        <PlayerAvatar name={name} avatar_style={avatar.style} avatar_seed={avatar.seed} frame={avatar.frame} rank_rp={avatar.rankRp} className="rd-seat-avatar" />
+        <span className="rd-kilat-seat">
+          <PlayerAvatar name={name} avatar_style={avatar.style} avatar_seed={avatar.seed} frame={avatar.frame} rank_rp={avatar.rankRp} className="rd-seat-avatar" />
+          <RankBadge rp={avatar.rankRp} compact />
+        </span>
         {[0, 1, 2].map((i) => <span key={i} className="rd-seat-empty" aria-hidden="true"><UserIcon size={22} /></span>)}
         <span className="rd-seat-empty is-more" aria-hidden="true">•••</span>
       </div>
@@ -1199,7 +1212,7 @@ function QuickMatchCountdown({ startedAt }: { startedAt: number }) {
 
 const NAV_ITEMS: { id: NavTab; label: string; Icon: typeof HouseIcon }[] = [
   { id: "home", label: "Beranda", Icon: HouseIcon },
-  { id: "catalog", label: "Kartu", Icon: CardsThreeIcon },
+  { id: "store", label: "Store", Icon: StorefrontIcon },
   { id: "public", label: "Meja Publik", Icon: UsersThreeIcon },
   { id: "community", label: "Komunitas", Icon: UsersIcon },
   { id: "profile", label: "Profil", Icon: UserIcon },
@@ -1408,5 +1421,29 @@ export default function App() {
     setBrowserValue("ceki-tutorial-seen", "true");
     setTutorialOpen(false);
   }, []);
-  return <><AppContent onOpenTutorial={() => setTutorialOpen(true)} />{tutorialOpen && <TutorialOverlay onClose={closeTutorial} />}{splashPhase && <SplashIntro exiting={splashPhase === "closing"} />}</>;
+  const [rankUpDemo, setRankUpDemo] = useState(() => rankUpDemoFromUrl());
+  const closeRankUpDemo = useCallback(() => {
+    setRankUpDemo(null);
+    const url = new URL(window.location.href);
+    url.searchParams.delete("demo");
+    window.history.replaceState(null, "", url);
+  }, []);
+  return <>
+    <AppContent onOpenTutorial={() => setTutorialOpen(true)} />
+    {tutorialOpen && <TutorialOverlay onClose={closeTutorial} />}
+    {splashPhase && <SplashIntro exiting={splashPhase === "closing"} />}
+    {rankUpDemo && splashPhase !== "opening" && <RankUpOverlay key={rankUpDemo.rpAfter} result={rankUpDemo} onClose={closeRankUpDemo} />}
+  </>;
+}
+
+/**
+ * Preview of the promotion overlay on a local server only, without playing:
+ * /?demo=naik-tier (Slaka I → Mas III) or /?demo=naik-divisi (Mas III → Mas II).
+ */
+function rankUpDemoFromUrl(): RankMatchResult | null {
+  const local = import.meta.env.DEV || ["localhost", "127.0.0.1"].includes(window.location.hostname);
+  const demo = new URLSearchParams(window.location.search).get("demo");
+  if (!local || (demo !== "naik-tier" && demo !== "naik-divisi")) return null;
+  const [rpBefore, rpAfter] = demo === "naik-tier" ? [480, 520] : [620, 640];
+  return { matchId: null, ranked: true, outcome: "Ngambah", delta: rpAfter - rpBefore, rpBefore, rpAfter, reasons: ["ngambah"] };
 }

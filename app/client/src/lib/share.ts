@@ -1,3 +1,7 @@
+import { rankOf } from "@ceki/shared";
+import { createPlayerAvatar } from "./avatars";
+import { FRAME_COLORS, frameLook } from "./frames";
+
 export const LOGO_URL = "/ceki-logo.png";
 export const SITE_URL = "https://cekibali.web.id/";
 
@@ -11,6 +15,16 @@ export type ShareStatus = {
   facts?: string[];
   text: string;
   url: string;
+  /** Player card: avatar with frame, name and rank badge (profile share). */
+  player?: {
+    name: string;
+    avatarStyle?: string | null;
+    avatarSeed?: string | null;
+    frame?: string | null;
+    rankRp?: number | null;
+    /** Season place, shown for Raja Ceki. */
+    place?: number | null;
+  };
 };
 
 let logoBlob: Promise<Blob | null> | null = null;
@@ -96,6 +110,65 @@ function fitText(ctx: CanvasRenderingContext2D, text: string, maxWidth: number, 
   return px;
 }
 
+/** Avatar with its frame (centre 540,420), the player's name, and the rank badge under it. */
+async function drawPlayerCard(ctx: CanvasRenderingContext2D, player: NonNullable<ShareStatus["player"]>) {
+  const cx = 540, cy = 420, r = 136;
+  const frame = frameLook(player.frame, player.rankRp);
+  const color = frame ? FRAME_COLORS[frame.look] : "#e2c27c";
+
+  // Frame ring with a soft glow; season frames get a double ring.
+  ctx.save();
+  ctx.shadowColor = color;
+  ctx.shadowBlur = frame ? 44 : 0;
+  ctx.strokeStyle = color;
+  if (frame?.season) {
+    ctx.lineWidth = 7;
+    for (const radius of [r + 12, r + 28]) { ctx.beginPath(); ctx.arc(cx, cy, radius, 0, Math.PI * 2); ctx.stroke(); }
+  } else {
+    ctx.lineWidth = frame ? 14 : 5;
+    ctx.beginPath(); ctx.arc(cx, cy, r + (frame ? 16 : 6), 0, Math.PI * 2); ctx.stroke();
+  }
+  ctx.restore();
+
+  // Avatar inside a circle.
+  ctx.save();
+  ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.closePath();
+  ctx.fillStyle = "#e9d6a6";
+  ctx.fill();
+  ctx.clip();
+  const avatar = await createPlayerAvatar(player.avatarStyle, player.avatarSeed).then(loadImage).catch(() => null);
+  if (avatar) ctx.drawImage(avatar, cx - r, cy - r, r * 2, r * 2);
+  else {
+    ctx.fillStyle = "#122a22";
+    ctx.font = "700 120px Lora, Georgia, serif";
+    ctx.fillText(player.name.trim().charAt(0).toUpperCase() || "C", cx, cy + 42);
+  }
+  ctx.restore();
+
+  ctx.fillStyle = "#fff0cf";
+  fitText(ctx, player.name, 860, 64, (px) => `700 ${px}px Lora, Georgia, serif`);
+  ctx.fillText(player.name, cx, 646);
+
+  if (player.rankRp == null) return;
+  const rank = rankOf(player.rankRp);
+  const tierColor = FRAME_COLORS[rank.tier];
+  const label = `${rank.tier === "raja" && player.place ? `${rank.label} #${player.place}` : rank.label} · ${rank.rp.toLocaleString("id-ID")} RP`;
+  ctx.font = "700 32px 'Plus Jakarta Sans', Arial, sans-serif";
+  const width = ctx.measureText(label).width + 92;
+  const x = cx - width / 2, y = 676;
+  ctx.fillStyle = "rgba(6,30,18,.85)";
+  roundRect(ctx, x, y, width, 60, 30);
+  ctx.fill();
+  ctx.strokeStyle = tierColor;
+  ctx.lineWidth = 3;
+  ctx.stroke();
+  ctx.fillStyle = tierColor;
+  ctx.beginPath(); ctx.arc(x + 34, y + 30, 11, 0, Math.PI * 2); ctx.fill();
+  ctx.textAlign = "left";
+  ctx.fillText(label, x + 58, y + 41);
+  ctx.textAlign = "center";
+}
+
 /** Square status card (1080×1080) with the Ceki logo, ready for Instagram, WhatsApp status, etc. */
 export async function buildStatusImage(status: ShareStatus): Promise<File | null> {
   const canvas = document.createElement("canvas");
@@ -115,15 +188,25 @@ export async function buildStatusImage(status: ShareStatus): Promise<File | null
   ctx.stroke();
 
   const logo = await loadImage(LOGO_URL);
-  if (logo) ctx.drawImage(logo, 290, 70, 500, 500);
-
   ctx.textAlign = "center";
-  ctx.fillStyle = "#68d5aa";
-  ctx.font = "700 30px 'Plus Jakarta Sans', Arial, sans-serif";
-  ctx.fillText((status.eyebrow ?? "CEKI BALI").toUpperCase(), 540, 630);
-  ctx.fillStyle = "#fff0cf";
-  fitText(ctx, status.headline, 920, 88, (px) => `700 ${px}px Lora, Georgia, serif`);
-  ctx.fillText(status.headline, 540, 730);
+  // With a player card the logo shrinks to the top and the headline moves down.
+  let factsTop = 790;
+  if (status.player) {
+    if (logo) ctx.drawImage(logo, 450, 58, 180, 180);
+    await drawPlayerCard(ctx, status.player);
+    ctx.fillStyle = "#fff0cf";
+    fitText(ctx, status.headline, 920, 60, (px) => `700 ${px}px Lora, Georgia, serif`);
+    ctx.fillText(status.headline, 540, 812);
+    factsTop = 840;
+  } else {
+    if (logo) ctx.drawImage(logo, 290, 70, 500, 500);
+    ctx.fillStyle = "#68d5aa";
+    ctx.font = "700 30px 'Plus Jakarta Sans', Arial, sans-serif";
+    ctx.fillText((status.eyebrow ?? "CEKI BALI").toUpperCase(), 540, 630);
+    ctx.fillStyle = "#fff0cf";
+    fitText(ctx, status.headline, 920, 88, (px) => `700 ${px}px Lora, Georgia, serif`);
+    ctx.fillText(status.headline, 540, 730);
+  }
 
   const facts = (status.facts ?? []).slice(0, 4);
   if (facts.length) {
@@ -137,14 +220,14 @@ export async function buildStatusImage(status: ShareStatus): Promise<File | null
     facts.forEach((fact, index) => {
       const width = widths[index]! * scale;
       ctx.fillStyle = "rgba(232,195,106,.16)";
-      roundRect(ctx, x, 790, width, 64, 32);
+      roundRect(ctx, x, factsTop, width, 64, 32);
       ctx.fill();
       ctx.strokeStyle = "rgba(232,195,106,.55)";
       ctx.lineWidth = 2;
       ctx.stroke();
       ctx.fillStyle = "#f3dfad";
       ctx.font = `600 ${Math.round(30 * scale)}px 'Plus Jakarta Sans', Arial, sans-serif`;
-      ctx.fillText(fact, x + width / 2, 833);
+      ctx.fillText(fact, x + width / 2, factsTop + 43);
       x += width + gap * scale;
     });
   }
@@ -156,7 +239,10 @@ export async function buildStatusImage(status: ShareStatus): Promise<File | null
   ctx.font = "700 32px 'Plus Jakarta Sans', Arial, sans-serif";
   ctx.fillText("cekibali.web.id", 540, 967);
 
-  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
+  // toBlob throws if a browser treats the avatar SVG as cross-origin; then there is no image.
+  const blob = await new Promise<Blob | null>((resolve) => {
+    try { canvas.toBlob(resolve, "image/png"); } catch { resolve(null); }
+  });
   return blob ? new File([blob], "status-ceki-bali.png", { type: "image/png" }) : null;
 }
 

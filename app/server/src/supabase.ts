@@ -155,6 +155,7 @@ export async function recordOnlineMatch(
     rp_delta: number; rp_from: number | null; rp_to: number | null; notes: string[] | null;
   }>) {
     results.set(row.player_id, {
+      matchId,
       ranked: row.is_ranked,
       outcome: row.match_outcome,
       delta: Number(row.rp_delta) || 0,

@@ -76,11 +76,13 @@ export function ProfilePage({ onClose, onNameChange }: { onClose: () => void; on
     return {
       eyebrow: `${playerName || "Pemain"} · ${seasonName()}`,
       headline: `${stats.wins} kemenangan di Ceki Bali`,
-      facts: [`${stats.total} main`, ...(rankRp != null ? [`${rankOf(rankRp).label} · ${rankRp.toLocaleString("id-ID")} RP`] : []), `Streak ${dailyRewards.current_streak} hari`],
+      // The rank is drawn as a badge under the name, so the chips carry the other numbers.
+      facts: [`${stats.total} main`, `Streak ${dailyRewards.current_streak} hari`, ...(playerCode ? [playerCode] : [])],
       text: `Aku sudah ${stats.wins} kali menang dari ${stats.total} pertandingan Ceki Bali${rankRp != null ? ` dan sekarang di rank ${rankOf(rankRp).label}` : ""}. Ayo main bareng!`,
       url: url.toString(),
+      player: { name: playerName || "Pemain", avatarStyle, avatarSeed, frame: equippedFrame, rankRp, place: myRank?.place ?? null },
     };
-  }, [playerCode, playerName, stats.wins, stats.total, rankRp, dailyRewards.current_streak]);
+  }, [playerCode, playerName, stats.wins, stats.total, rankRp, dailyRewards.current_streak, avatarStyle, avatarSeed, equippedFrame, myRank?.place]);
 
   useEffect(() => {
     const previousTitle = document.title;
