@@ -148,7 +148,7 @@ export function StorePage({ onClose }: { onClose: () => void }) {
               <span className="store-price"><CoinsIcon size={15} weight="fill" aria-hidden="true" />{product.price_coins.toLocaleString("id-ID")}</span>
               <span>{product.stock_left == null ? "Tanpa batas" : `Sisa ${product.stock_left.toLocaleString("id-ID")}`}</span>
             </div>
-            {product.min_tier && <span className="store-min-tier">Min. <RankBadge rp={tierFloor(product.min_tier)} compact /></span>}
+            {product.min_tier && <span className="store-min-tier">Min. <RankBadge rp={tierFloor(product.min_tier)} /></span>}
             {product.available_until && <small className="store-until">Dijual sampai {new Date(product.available_until).toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "numeric" })}</small>}
             <div className="store-item-action">{action(product)}</div>
           </div>

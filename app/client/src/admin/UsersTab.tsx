@@ -69,7 +69,7 @@ export function UsersTab() {
                 <span><strong>{row.display_name || "Pemain"}{row.is_admin && <em className="admin-tag">admin</em>}{row.is_guest && <em className="admin-tag is-muted">tamu</em>}</strong>
                   <small>{row.player_code ?? "—"}{row.email ? ` · ${row.email}` : ""}</small></span>
               </div></td>
-              <td>{row.rank_rp != null ? <RankBadge rp={row.rank_rp} compact /> : "—"}<small className="admin-sub">{row.rank_rp != null ? `${formatNumber(row.rank_rp)} RP` : ""}</small></td>
+              <td>{row.rank_rp != null ? <RankBadge rp={row.rank_rp} /> : "—"}<small className="admin-sub">{row.rank_rp != null ? `${formatNumber(row.rank_rp)} RP` : ""}</small></td>
               <td>{formatNumber(row.matches)} / {formatNumber(row.wins)}</td>
               <td>{formatNumber(row.coins)}</td>
               <td>{formatDate(row.last_played)}</td>

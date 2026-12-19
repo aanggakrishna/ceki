@@ -22,9 +22,14 @@ export function RankBadge({ rp, place, compact = false, className = "" }: {
   const rank = rankOf(rp);
   const Icon = TIER_ICON[rank.tier];
   const label = rank.tier === "raja" && place ? `${rank.label} #${place}` : rank.label;
-  return <span className={`rank-badge tier-${rank.tier} ${compact ? "is-compact" : ""} ${className}`} title={`${label} · ${rank.rp.toLocaleString("id-ID")} RP`}>
+  const full = `${label} · ${rank.rp.toLocaleString("id-ID")} RP`;
+  // Next to names the badge is only the tier icon (its colour shows the tier) and the division,
+  // so names are not cut off on phones. The full label stays in the tooltip and for screen readers.
+  const short = rank.division ?? (rank.tier === "raja" && place ? `#${place}` : "");
+  return <span className={`rank-badge tier-${rank.tier} ${compact ? "is-compact" : ""} ${compact && !short ? "is-icon-only" : ""} ${className}`}
+    title={full} aria-label={compact ? full : undefined} role={compact ? "img" : undefined}>
     <Icon size={compact ? 11 : 13} weight="fill" aria-hidden="true" />
-    <span>{label}</span>
+    {compact ? short && <span aria-hidden="true">{short}</span> : <span>{label}</span>}
   </span>;
 }
 

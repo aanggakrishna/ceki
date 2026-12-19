@@ -43,7 +43,7 @@ export function SeasonsTab() {
             <td>{row.place}</td>
             <td><div className="admin-person"><PlayerAvatar name={row.display_name || "Pemain"} avatar_style={row.avatar_style} avatar_seed={row.avatar_seed} frame="rank" rank_rp={row.rp} className="admin-avatar" />
               <span><strong>{row.display_name || "Pemain"}</strong><small>{row.player_code}</small></span></div></td>
-            <td><RankBadge rp={row.rp} place={row.place} compact /></td>
+            <td><RankBadge rp={row.rp} place={row.place} /></td>
             <td>{formatNumber(row.rp)}</td><td>{formatNumber(row.peak_rp)}</td><td>{row.matches} / {row.wins}</td>
           </tr>)}</tbody>
         </table></div>}
