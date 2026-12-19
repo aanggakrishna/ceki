@@ -49,19 +49,33 @@ function cloneState(state: FullGameState): FullGameState {
 
 /**
  * Hand cards the player may not discard: same cardId as one of their discards
- * that the next player took and still holds. Discarding is still allowed when
- * it leaves the player nyaga or mecari. If every card would be blocked, none
- * are, so the turn can always finish.
+ * that the next player took and still holds.
+ * - A player who is already nyaga or mecari has no locks at all.
+ * - Otherwise a locked card may still be discarded when that discard leaves the
+ *   player nyaga or mecari.
+ * If every card would be blocked, none are, so the turn can always finish.
  */
 export function getBlockedDiscardIds(state: FullGameState, playerId: string): string[] {
   const player = state.players.find((p) => p.id === playerId);
   const locked = new Set((state.discardLocks ?? []).filter((l) => l.ownerId === playerId).map((l) => l.cardId));
   if (!player || !locked.size) return [];
   const choosing = player.hand.length === HAND_SIZE + 1;
+  if (isAlreadyWaiting(state, player, choosing)) return [];
   const blocked = player.hand.filter((card) => locked.has(card.cardId) &&
     !(choosing && getWaitingHand(player.hand.filter((c) => c.instanceId !== card.instanceId))));
   if (choosing && blocked.length === player.hand.length) return [];
   return blocked.map((card) => card.instanceId);
+}
+
+/**
+ * True when the player's 11-card hand before this turn's draw is nyaga or mecari.
+ * Before drawing that is the hand itself; after drawing it is the hand without the drawn card.
+ */
+function isAlreadyWaiting(state: FullGameState, player: Player, choosing: boolean): boolean {
+  if (!choosing) return player.hand.length === HAND_SIZE && Boolean(getWaitingHand(player.hand));
+  const drawnId = state.players[state.currentSeat]?.id === player.id ? state.drawnCard?.instanceId : undefined;
+  if (!drawnId || !player.hand.some((card) => card.instanceId === drawnId)) return false;
+  return Boolean(getWaitingHand(player.hand.filter((card) => card.instanceId !== drawnId)));
 }
 
 /** Card thrown when a turn times out: the drawn card if allowed, else the last allowed card. */
@@ -396,7 +410,7 @@ export function applyAction(
         const taker = s.players.find((p) => p.id === lock?.takerId)?.name ?? "pemain berikutnya";
         return {
           ok: false,
-          error: `Kartu ini belum boleh dibuang. ${taker} mengambil buanganmu yang sama; tunggu sampai ia membuangnya, atau buang kartu ini saat bisa nyaga/mecari.`,
+          error: `Kartu ini belum boleh dibuang. ${taker} mengambil buanganmu yang sama; tunggu sampai ia membuangnya. Gembok lepas kalau kamu sudah nyaga/mecari, atau kalau buangan ini membuatmu nyaga/mecari.`,
           state: s,
         };
       }

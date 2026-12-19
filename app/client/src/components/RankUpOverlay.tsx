@@ -33,6 +33,12 @@ export function RankUpOverlay({ result, onClose }: { result: RankMatchResult; on
     const dialog = window.setTimeout(() => setPhase("dialog"), DIALOG_AT_MS);
     return () => { window.clearTimeout(swap); window.clearTimeout(dialog); };
   }, [result.matchId, reduceMotion]);
+  // Escape also continues, so a keyboard player is never stuck behind the overlay.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") onClose(); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
 
   const title = kind === "tier" ? "Naik Tier!" : "Naik Divisi!";
   return <div className={`rank-up-overlay is-${phase} tier-${after.tier}`} role="dialog" aria-modal="true" aria-labelledby="rank-up-title">
@@ -44,6 +50,7 @@ export function RankUpOverlay({ result, onClose }: { result: RankMatchResult; on
       <RankEmblem rp={before.rp} className={`rank-up-old tier-${before.tier}`} />
       <RankEmblem rp={after.rp} className="rank-up-new" />
     </div>
+    <div className="rank-up-side">
     <span className="rank-up-kicker" aria-hidden="true">{title}</span>
 
     {phase === "dialog" && <div className="rank-up-dialog">
@@ -55,5 +62,6 @@ export function RankUpOverlay({ result, onClose }: { result: RankMatchResult; on
       </p>
       <button type="button" className="win-play-again-btn" onClick={onClose} autoFocus>OK</button>
     </div>}
+    </div>
   </div>;
 }
