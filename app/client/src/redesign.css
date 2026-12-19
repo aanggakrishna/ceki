@@ -847,7 +847,8 @@ a.rd-action-card { text-decoration: none; }
 .rank-emblem strong { color: #fbf0cf; font: 700 1.45rem/1 var(--rd-serif, serif); letter-spacing: 0.02em; text-shadow: 0 2px 12px rgba(0, 0, 0, 0.6); white-space: nowrap; }
 
 .rank-up-overlay {
-  position: fixed; inset: 0; z-index: 1400; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  /* Above the PWA notice (1400) so nothing covers the OK button; below the splash (5000). */
+  position: fixed; inset: 0; z-index: 1450; display: flex; flex-direction: column; align-items: center; justify-content: center;
   gap: 18px; padding: 20px; overflow: hidden;
   background: radial-gradient(circle at 50% 42%, var(--tier-glow), rgba(2, 14, 8, 0.94) 58%);
   backdrop-filter: blur(6px); animation: rank-up-fade 0.35s ease-out both;

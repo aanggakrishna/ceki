@@ -10,6 +10,8 @@ import { PlayerAvatar } from "./components/PlayerAvatar";
 import { RankBadge } from "./components/RankBadge";
 import { LearnPage } from "./components/LearnPage";
 import { StorePage } from "./components/StorePage";
+import { RankUpOverlay } from "./components/RankUpOverlay";
+import type { RankMatchResult } from "@ceki/shared";
 import { ArrowClockwiseIcon, ArrowLeftIcon, ArrowRightIcon, BellIcon, BookOpenTextIcon, CaretRightIcon, StorefrontIcon, ClipboardTextIcon, ClubIcon, FilmStripIcon, SignOutIcon, GlobeIcon, HouseIcon, LightningIcon, LockSimpleIcon, MagnifyingGlassIcon, RobotIcon, ShareNetworkIcon, SignInIcon, SlidersHorizontalIcon, SparkleIcon, TextboxIcon, UserIcon, UserPlusIcon, UsersIcon, UsersThreeIcon, XIcon, CopyIcon } from "@phosphor-icons/react";
 import { supabase } from "./lib/supabase";
 import type { GameInviteRow } from "./components/CommunityPage";
@@ -1419,5 +1421,29 @@ export default function App() {
     setBrowserValue("ceki-tutorial-seen", "true");
     setTutorialOpen(false);
   }, []);
-  return <><AppContent onOpenTutorial={() => setTutorialOpen(true)} />{tutorialOpen && <TutorialOverlay onClose={closeTutorial} />}{splashPhase && <SplashIntro exiting={splashPhase === "closing"} />}</>;
+  const [rankUpDemo, setRankUpDemo] = useState(() => rankUpDemoFromUrl());
+  const closeRankUpDemo = useCallback(() => {
+    setRankUpDemo(null);
+    const url = new URL(window.location.href);
+    url.searchParams.delete("demo");
+    window.history.replaceState(null, "", url);
+  }, []);
+  return <>
+    <AppContent onOpenTutorial={() => setTutorialOpen(true)} />
+    {tutorialOpen && <TutorialOverlay onClose={closeTutorial} />}
+    {splashPhase && <SplashIntro exiting={splashPhase === "closing"} />}
+    {rankUpDemo && splashPhase !== "opening" && <RankUpOverlay key={rankUpDemo.rpAfter} result={rankUpDemo} onClose={closeRankUpDemo} />}
+  </>;
+}
+
+/**
+ * Preview of the promotion overlay on a local server only, without playing:
+ * /?demo=naik-tier (Slaka I → Mas III) or /?demo=naik-divisi (Mas III → Mas II).
+ */
+function rankUpDemoFromUrl(): RankMatchResult | null {
+  const local = import.meta.env.DEV || ["localhost", "127.0.0.1"].includes(window.location.hostname);
+  const demo = new URLSearchParams(window.location.search).get("demo");
+  if (!local || (demo !== "naik-tier" && demo !== "naik-divisi")) return null;
+  const [rpBefore, rpAfter] = demo === "naik-tier" ? [480, 520] : [620, 640];
+  return { matchId: null, ranked: true, outcome: "Ngambah", delta: rpAfter - rpBefore, rpBefore, rpAfter, reasons: ["ngambah"] };
 }
