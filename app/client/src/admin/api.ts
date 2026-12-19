@@ -25,6 +25,23 @@ export async function serverRequest<T>(path: string, method = "GET", body?: unkn
   return (res.status === 204 ? null : await res.json()) as T;
 }
 
+/** Upload a compressed image to the game server's storage folder; returns its /storage/… path. */
+export async function uploadImage(blob: Blob, folder: string, name: string): Promise<{ path: string; bytes: number }> {
+  const token = (await supabase?.auth.getSession())?.data.session?.access_token;
+  const query = new URLSearchParams({ folder, name });
+  const res = await fetch(`/api/admin/upload?${query}`, {
+    method: "POST",
+    headers: { "X-Ceki-Admin": "1", "Content-Type": blob.type, ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    body: blob,
+  });
+  if (res.status === 401) throw new Error("Sesi habis. Masuk lagi.");
+  if (res.status === 403) throw new Error("Akun ini bukan admin.");
+  if (res.status === 413) throw new Error("Gambar terlalu besar (maks 2 MB setelah dikompres).");
+  const body = await res.json().catch(() => null) as { path?: string; bytes?: number; error?: string } | null;
+  if (!res.ok || !body?.path) throw new Error(body?.error ?? "Unggah gagal.");
+  return { path: body.path, bytes: Number(body.bytes ?? blob.size) };
+}
+
 export function formatDate(value: string | null | undefined, withTime = true): string {
   if (!value) return "—";
   return new Intl.DateTimeFormat("id-ID", {

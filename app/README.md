@@ -91,7 +91,10 @@ Migrasi [0013_admin_settings_store.sql](supabase/migrations/0013_admin_settings_
 - **Setting per grup** di tabel `app_settings` (Poin Rank, Hadiah Akhir Musim, Hadiah Harian, Meja & Permainan, Bot, Store), dengan batas minimal/maksimal dan nilai bawaan. Fungsi database (RP, check-in, tantangan, tutup musim) langsung memakai nilai baru. Server game memuat ulang setting meja dan bot setiap menit.
 - **Master data:** nama bot (`bot_names`), kategori Store (`store_categories`: Motif Kartu, Bingkai, Meja) dan produk (`store_products`) beserta seeder contoh. Gambar contoh ada di `client/public/store/`.
 - **Produk:** harga koin, jumlah stok (kosong = tanpa batas), foto, deskripsi, kelangkaan otomatis dari stok (Legendaris ≤ 10, Epik ≤ 50, Langka ≤ 200, bisa diubah di Setting), rank minimal, periode jual, unggulan, aktif, dan urutan. Bingkai punya warna dan gaya (polos, ganda, bersinar).
-- **Foto produk** disimpan di bucket Storage publik `store-items` (maks 1 MB; PNG, JPG, WebP, SVG). Hanya admin yang boleh mengunggah.
+- **Foto produk** disimpan di disk server game, bukan di Supabase. Docker me-mount folder host `/var/www/html/storage` (ubah lewat `CEKI_STORAGE_HOST_DIR`) ke path yang sama di container, dan server menyajikannya di `/storage/…` dengan cache 1 tahun. Tanpa Docker, file masuk ke `app/server/.ceki-storage` (atau `CEKI_STORAGE_DIR`).
+  - Gambar dikompres di browser admin sebelum diunggah: diperkecil (motif kartu maks 400×864, meja 1280×800, bingkai 512×512) lalu diubah ke WebP kualitas 82%. Safari yang tidak bisa membuat WebP memakai JPG, atau PNG kalau gambarnya transparan.
+  - Server hanya menerima WebP, PNG, atau JPG yang isinya benar-benar gambar (dicek dari byte awal), maks 2 MB. SVG ditolak karena bisa berisi skrip; SVG yang dipilih admin sudah diubah ke WebP di browser.
+  - File baru selalu punya nama acak, jadi gambar lama tidak tertimpa. File yang tidak dipakai lagi tidak dihapus otomatis.
 - **Pembelian** lewat `buy_store_product` (cek stok, rank minimal, saldo, satu per pemain). Produk yang sudah terjual hanya bisa dinonaktifkan, tidak dihapus. Motif kartu dan tema meja berlaku di layar pemilik; bingkai terlihat semua pemain.
 - **Kelola pengguna:** daftar akun Google dan tamu dengan rank, koin, statistik, detail pertandingan dan riwayat koin, serta ubah koin dengan alasan (tercatat di `coin_ledger`).
 

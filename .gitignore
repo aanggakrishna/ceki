@@ -30,3 +30,6 @@ app/shared/data/
 .idea/
 
 .ceki-data/
+# Local uploads (dev server) and the Docker storage mount on a laptop
+.ceki-storage/
+/storage/

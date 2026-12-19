@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import { supabase } from "./supabase";
 
-export const STORE_BUCKET = "store-items";
 export const COSMETICS_CHANGED_EVENT = "ceki-cosmetics-changed";
 
 export type Rarity = "common" | "rare" | "epic" | "legendary";
@@ -9,11 +8,15 @@ export const RARITY_LABEL: Record<Rarity, string> = { common: "Biasa", rare: "La
 export type ItemType = "card_back" | "frame" | "table";
 export const ITEM_TYPE_LABEL: Record<ItemType, string> = { card_back: "Motif kartu", frame: "Bingkai avatar", table: "Tema meja" };
 
-/** App paths (/store/x.svg) and full URLs are used as is; other paths live in the store-items bucket. */
+/**
+ * Image URL for a product. Uploads are saved by the game server under /storage/…,
+ * seed images ship with the app under /store/…, and full URLs are used as is.
+ * A bare relative path is treated as a file inside /storage.
+ */
 export function storeImageUrl(path: string | null | undefined): string | null {
   if (!path) return null;
   if (path.startsWith("/") || /^https?:\/\//.test(path)) return path;
-  return supabase?.storage.from(STORE_BUCKET).getPublicUrl(path).data.publicUrl ?? null;
+  return `/storage/${path.replace(/^\.?\/+/, "")}`;
 }
 
 export type FrameStyle = { color: string; style: "solid" | "double" | "glow" };

@@ -47,7 +47,7 @@ export default defineConfig({
             cacheableResponse: { statuses: [0, 200] },
           },
         }],
-        navigateFallbackDenylist: [/^\/api(?:\/|$)/, /^\/socket\.io(?:\/|$)/],
+        navigateFallbackDenylist: [/^\/api(?:\/|$)/, /^\/socket\.io(?:\/|$)/, /^\/storage(?:\/|$)/],
         cleanupOutdatedCaches: true,
       },
     }),
@@ -61,6 +61,7 @@ export default defineConfig({
     port: 5173,
     proxy: {
       "/api": "http://localhost:3001",
+      "/storage": "http://localhost:3001",
       "/socket.io": {
         target: "http://localhost:3001",
         ws: true,

@@ -1,5 +1,6 @@
 import express from "express";
 import { createHash } from "node:crypto";
+import { MAX_UPLOAD_BYTES, saveImage, UploadError } from "./storage.js";
 import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -101,6 +102,21 @@ export function management(active: () => number, notify: () => void) {
       next();
     } catch (error) { next(error); }
   });
+  // Store product image. The admin page compresses it to WebP in the browser first;
+  // the bytes are checked here and saved to the storage folder (see storage.ts).
+  api.post("/admin/upload",
+    express.raw({ type: ["image/webp", "image/png", "image/jpeg"], limit: MAX_UPLOAD_BYTES }),
+    async (req, res, next) => {
+      if (!Buffer.isBuffer(req.body) || !req.body.length) return void res.status(400).json({ error: "Kirim file gambar WebP, PNG, atau JPG." });
+      try {
+        const folder = typeof req.query.folder === "string" ? req.query.folder : "store";
+        const name = typeof req.query.name === "string" ? req.query.name : "gambar";
+        res.status(201).json(await saveImage(req.body, folder, name));
+      } catch (error) {
+        if (error instanceof UploadError) return void res.status(400).json({ error: error.message });
+        next(error);
+      }
+    });
   api.get("/admin/dashboard", async (_req, res, next) => {
     try {
       const cloudCatalog = supabaseAdmin ? await readCardCatalog() : null;

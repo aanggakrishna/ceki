@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { PlusIcon, TrashIcon, UploadSimpleIcon, XIcon } from "@phosphor-icons/react";
 import { CARD_DEFS, RANK_TIERS, cardImagePath } from "@ceki/shared";
-import { supabase } from "../lib/supabase";
-import { ITEM_TYPE_LABEL, RARITY_LABEL, STORE_BUCKET, storeImageUrl, type ItemType, type Rarity } from "../lib/store";
-import { formatNumber, rpc, serverRequest } from "./api";
+import { ITEM_TYPE_LABEL, RARITY_LABEL, storeImageUrl, type ItemType, type Rarity } from "../lib/store";
+import { IMAGE_LIMITS, compressImage, formatBytes } from "../lib/imageCompress";
+import { formatNumber, rpc, serverRequest, uploadImage } from "./api";
 
 type Sub = "categories" | "products" | "bots" | "cards";
 const SUBS: { id: Sub; label: string }[] = [
@@ -119,17 +119,20 @@ function ProductsPanel() {
   });
   const startEdit = (p: Product) => setEditing({ ...p, price_coins: String(p.price_coins), stock_total: p.stock_total == null ? "" : String(p.stock_total), sort_order: String(p.sort_order) });
 
+  // Compress in the browser (resize + WebP), then save on the server's storage folder.
   const upload = async (file: File) => {
-    if (!supabase || !editing) return;
-    if (file.size > 1024 * 1024) { setMessage("Gambar maksimal 1 MB."); return; }
+    if (!editing) return;
+    if (file.size > 25 * 1024 * 1024) { setMessage("File asli terlalu besar (maks 25 MB)."); return; }
     setUploading(true);
-    const ext = (file.name.split(".").pop() || "png").toLowerCase().replace(/[^a-z0-9]/g, "");
-    const path = `products/${editing.code || "produk"}-${Date.now()}.${ext}`;
-    const { error } = await supabase.storage.from(STORE_BUCKET).upload(path, file, { contentType: file.type, upsert: false });
+    try {
+      const compressed = await compressImage(file, IMAGE_LIMITS[category?.item_type ?? "frame"]);
+      const saved = await uploadImage(compressed.blob, "store", editing.code || editing.name || "produk");
+      setEditing((current) => current && { ...current, image_path: saved.path });
+      setMessage(`Gambar diunggah: ${formatBytes(compressed.originalBytes)} → ${formatBytes(saved.bytes)} (${compressed.width}×${compressed.height}). Jangan lupa simpan produk.`);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Unggah gagal.");
+    }
     setUploading(false);
-    if (error) { setMessage(`Unggah gagal: ${error.message}`); return; }
-    setEditing({ ...editing, image_path: path });
-    setMessage("Gambar diunggah. Jangan lupa simpan produk.");
   };
 
   const save = async (event: FormEvent) => {
@@ -204,8 +207,8 @@ function ProductsPanel() {
               <label className="admin-upload"><UploadSimpleIcon size={16} aria-hidden="true" />{uploading ? "Mengunggah…" : "Unggah gambar"}
                 <input type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" disabled={uploading}
                   onChange={(e) => { const file = e.target.files?.[0]; if (file) void upload(file); e.target.value = ""; }} /></label>
-              <small>PNG, JPG, WebP, atau SVG, maks 1 MB. {category?.item_type === "card_back" ? "Rasio kartu 1 : 2,16." : category?.item_type === "table" ? "Rasio meja 16 : 10." : "Untuk bingkai, foto hanya pratinjau."}</small>
-              <input value={editing.image_path ?? ""} onChange={(e) => setEditing({ ...editing, image_path: e.target.value })} placeholder="atau path, mis. /store/kartu.svg" />
+              <small>PNG, JPG, WebP, atau SVG. Otomatis diperkecil ke maks {IMAGE_LIMITS[category?.item_type ?? "frame"].maxWidth}×{IMAGE_LIMITS[category?.item_type ?? "frame"].maxHeight} px dan dikompres ke WebP. {category?.item_type === "card_back" ? "Rasio kartu 1 : 2,16." : category?.item_type === "table" ? "Rasio meja 16 : 10." : "Untuk bingkai, foto hanya pratinjau."}</small>
+              <input value={editing.image_path ?? ""} onChange={(e) => setEditing({ ...editing, image_path: e.target.value })} placeholder="atau path, mis. /store/kartu.svg atau /storage/…" />
             </div>
           </div>
         </div>

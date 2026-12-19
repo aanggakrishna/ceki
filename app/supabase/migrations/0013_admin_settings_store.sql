@@ -7,7 +7,8 @@
 --    The database functions (Poin Rank, rewards, season close) and the game
 --    server (timers, bots) read them, with the old values as defaults.
 --  * Store: categories, products, purchases with coins, and equipping
---    card backs, frames and table themes.
+--    card backs, frames and table themes. Product images live on the game
+--    server's disk, not in Supabase Storage.
 --  * Admin RPCs for the dashboard, users, coins, master data and seasons.
 
 -- ── 1. Admins ────────────────────────────────────────────────
@@ -214,7 +215,7 @@ create table if not exists public.store_products (
   -- Null = unlimited. Rarity follows the stock (rarity_* settings).
   stock_total integer check (stock_total is null or stock_total > 0),
   sold_count integer not null default 0 check (sold_count >= 0),
-  -- Storage path in bucket store-items, or an app path such as /store/x.svg.
+  -- /storage/… for uploads (game server disk), /store/… for seed images, or a full URL.
   image_path text check (image_path is null or char_length(image_path) <= 300),
   -- Frames are drawn by the app: ring colour and style.
   accent_color text check (accent_color is null or accent_color ~ '^#[0-9a-fA-F]{6}$'),
@@ -402,24 +403,9 @@ language sql stable security definer set search_path = '' as $$
   where u.uid is not null;
 $$;
 
--- ── 5. Product images in Supabase Storage ────────────────────
--- Public bucket "store-items"; only admins may upload, replace or delete.
-do $$
-begin
-  if exists (select 1 from information_schema.tables where table_schema = 'storage' and table_name = 'buckets') then
-    insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
-      values ('store-items', 'store-items', true, 1048576, array['image/png', 'image/jpeg', 'image/webp', 'image/svg+xml'])
-      on conflict (id) do update set public = true, file_size_limit = excluded.file_size_limit, allowed_mime_types = excluded.allowed_mime_types;
-    execute 'drop policy if exists "Store images are public" on storage.objects';
-    execute 'create policy "Store images are public" on storage.objects for select using (bucket_id = ''store-items'')';
-    execute 'drop policy if exists "Admins upload store images" on storage.objects';
-    execute 'create policy "Admins upload store images" on storage.objects for insert to authenticated with check (bucket_id = ''store-items'' and public.ceki_is_admin())';
-    execute 'drop policy if exists "Admins update store images" on storage.objects';
-    execute 'create policy "Admins update store images" on storage.objects for update to authenticated using (bucket_id = ''store-items'' and public.ceki_is_admin())';
-    execute 'drop policy if exists "Admins delete store images" on storage.objects';
-    execute 'create policy "Admins delete store images" on storage.objects for delete to authenticated using (bucket_id = ''store-items'' and public.ceki_is_admin())';
-  end if;
-end $$;
+-- ── 5. Product images ───────────────────────────────────────
+-- Uploaded images are saved by the game server on its own disk
+-- (/var/www/html/storage in Docker) and served at /storage/…; image_path keeps that URL.
 
 -- ── 6. Admin: dashboard, users, coins ────────────────────────
 create or replace function public.admin_dashboard_stats()

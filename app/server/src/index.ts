@@ -20,6 +20,7 @@ import {
 } from "./supabase.js";
 import { firebaseWebConfig, startPushRelay } from "./push.js";
 import { gameSettings, startSettingsRefresh } from "./settings.js";
+import { STORAGE_DIR, STORAGE_URL_PREFIX, storageRoutes } from "./storage.js";
 import {
   addPlayer,
   anonymizeReplay,
@@ -593,6 +594,7 @@ app.post("/api/profile/ensure", async (req, res) => {
 });
 
 app.use("/admin", (_req, res, next) => { res.set("X-Robots-Tag", "noindex"); next(); });
+app.use(STORAGE_URL_PREFIX, storageRoutes());
 const clientDist = join(__dirname, "../../client/dist");
 app.get("/api/runtime-config", (_req, res) => {
   const supabaseUrl = process.env.VITE_SUPABASE_URL?.trim() || process.env.SUPABASE_URL?.trim() || "";
@@ -1575,7 +1577,7 @@ async function startServer(): Promise<void> {
   rollSeason();
   setInterval(rollSeason, 60 * 60_000).unref();
   httpServer.listen(PORT, "0.0.0.0", () => {
-    console.log(`Ceki server on http://0.0.0.0:${PORT}`);
+    console.log(`Ceki server on http://0.0.0.0:${PORT} · uploads in ${STORAGE_DIR}`);
   });
 }
 
