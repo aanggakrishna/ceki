@@ -52,6 +52,22 @@ export function playTableSound(path: string | null | undefined, volumePercent = 
   }
 }
 
+export const VICTORY_SOUND = "/sounds/victory.mp3";
+
+/** Victory sound at the end of a won game; falls back to the built-in chime if the file cannot play. */
+export function playVictoryFanfare(volumePercent: number, fallback: () => void): void {
+  if (isTableSoundMuted()) return;
+  try {
+    current?.pause();
+    const audio = new Audio(VICTORY_SOUND);
+    audio.volume = Math.min(1, Math.max(0.05, volumePercent / 100));
+    current = audio;
+    void audio.play().catch(() => fallback());
+  } catch {
+    fallback();
+  }
+}
+
 /** Length of an audio file in seconds, read in the browser before upload. */
 export function audioDuration(file: Blob): Promise<number> {
   return new Promise((resolve, reject) => {

@@ -41,7 +41,7 @@ import { RankBadge } from "./RankBadge";
 import { RankUpOverlay, shouldCelebrate } from "./RankUpOverlay";
 import { usePublicSettings, type PublicSettings } from "../lib/publicSettings";
 import { ActionIcon, useSocialLists } from "../lib/tableActions";
-import { playTableSound, useTableSoundMuted, useTableSounds } from "../lib/tableSounds";
+import { playTableSound, playVictoryFanfare, useTableSoundMuted, useTableSounds } from "../lib/tableSounds";
 import { seatAvatar } from "../lib/avatars";
 import { ShareSheet } from "./ShareSheet";
 import { SITE_URL, type ShareStatus } from "../lib/share";
@@ -578,7 +578,7 @@ export function GameTable({
     if (blockedDiscardIds.has(instanceId)) {
       const card = privateView?.hand.find((c) => c.instanceId === instanceId);
       const taker = privateView?.discardLocks?.find((l) => l.cardId === card?.cardId)?.takerName ?? "Pemain berikutnya";
-      setLockNotice(`${card ? baliName(card.cardId) : "Kartu ini"} belum boleh dibuang: ${taker} mengambil buanganmu yang sama. Tunggu sampai ${taker} membuangnya, atau buang saat bisa nyaga/mecari.`);
+      setLockNotice(`${card ? baliName(card.cardId) : "Kartu ini"} belum boleh dibuang: ${taker} mengambil buanganmu yang sama. Tunggu sampai ${taker} membuangnya. Gembok lepas kalau kamu sudah nyaga/mecari, atau kalau buangan ini membuatmu nyaga/mecari.`);
       return;
     }
     setLockNotice(null);
@@ -666,7 +666,7 @@ export function GameTable({
     const timer = window.setTimeout(() => {
       if (victorySoundPlayed.current === winRevealKey) return;
       victorySoundPlayed.current = winRevealKey;
-      playVictorySound();
+      playVictoryFanfare(soundRules.sound_volume_percent, playVictorySound);
     }, delay);
     return () => window.clearTimeout(timer);
   }, [ended, winner?.id, winRevealKey, nyagaObservedWin, completedWinReveal]);
@@ -738,6 +738,12 @@ export function GameTable({
     });
     return () => setBeforeAction(null);
   }, [setBeforeAction, playFly, playerId, publicState.discardPiles, latestDiscard, previous?.id]);
+
+  // Never leave an action waiting for an animation that will not finish (e.g. when the table unmounts).
+  useEffect(() => () => {
+    flyWaiters.current.forEach((done) => done());
+    flyWaiters.current.clear();
+  }, []);
 
   useEffect(() => {
     if (setBeforeAction) {

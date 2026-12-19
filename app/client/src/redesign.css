@@ -847,14 +847,18 @@ a.rd-action-card { text-decoration: none; }
 .rank-emblem strong { color: #fbf0cf; font: 700 1.45rem/1 var(--rd-serif, serif); letter-spacing: 0.02em; text-shadow: 0 2px 12px rgba(0, 0, 0, 0.6); white-space: nowrap; }
 
 .rank-up-overlay {
-  /* Above the PWA notice (1400) so nothing covers the OK button; below the splash (5000). */
-  position: fixed; inset: 0; z-index: 1450; display: flex; flex-direction: column; align-items: center; justify-content: center;
-  gap: 18px; padding: 20px; overflow: hidden;
+  /* Above the PWA notice (1400) so nothing covers the OK button; below the splash (5000).
+     Content scrolls instead of being clipped, and auto margins centre it when it fits. */
+  position: fixed; inset: 0; z-index: 1450; display: flex; flex-direction: column; align-items: center; justify-content: flex-start;
+  gap: 18px; padding: 20px; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain;
   background: radial-gradient(circle at 50% 42%, var(--tier-glow), rgba(2, 14, 8, 0.94) 58%);
   backdrop-filter: blur(6px); animation: rank-up-fade 0.35s ease-out both;
 }
 .rank-up-stage { position: relative; width: 280px; height: 280px; flex: none; transition: translate 0.6s cubic-bezier(.2,.9,.25,1), scale 0.6s cubic-bezier(.2,.9,.25,1); }
 .rank-up-overlay.is-dialog .rank-up-stage { scale: 0.78; translate: 0 10px; }
+.rank-up-overlay > :first-child { margin-top: auto; }
+.rank-up-overlay > :last-child { margin-bottom: auto; }
+.rank-up-side { display: flex; flex-direction: column; align-items: center; gap: 18px; width: min(360px, 100%); }
 
 .rank-up-ring { position: absolute; border-radius: 50%; pointer-events: none; }
 .rank-up-ring.ring-a {
@@ -995,3 +999,39 @@ html.has-table-theme .table {
 .store-item-action .rd-btn { width: 100%; }
 .store-lock { display: inline-flex; align-items: center; justify-content: center; gap: 4px; width: 100%; min-height: 32px; border: 1px dashed var(--rd-line); border-radius: 9px; color: var(--rd-muted); font-size: 0.74rem; }
 .store-confirm p { margin: 6px 0; }
+
+/* Short screens (landscape phones, and the app's forced-landscape mode): stage and dialog side by side. */
+@media (max-height: 620px) {
+  .rank-up-overlay { flex-direction: row; flex-wrap: wrap; justify-content: center; align-content: flex-start; gap: 10px 28px; padding: 12px 16px; }
+  .rank-up-overlay > :first-child, .rank-up-overlay > :last-child { margin-top: auto; margin-bottom: auto; }
+  .rank-up-stage { width: 190px; height: 190px; }
+  .rank-up-overlay.is-dialog .rank-up-stage { scale: 1; translate: 0 0; }
+  .rank-up-ring.ring-b { inset: 15px; }
+  .rank-up-ring.ring-c { inset: 32px; }
+  .rank-up-burst i { height: 96px; margin-top: -96px; }
+  .rank-up-stage .rank-emblem-disc { width: 84px; height: 84px; }
+  .rank-up-stage .rank-emblem-disc svg { width: 40px; height: 40px; }
+  .rank-up-stage .rank-emblem strong { font-size: 1.1rem; }
+  .rank-up-old, .rank-up-new { translate: -50% -42px; }
+  .rank-up-side { gap: 10px; width: min(340px, 100%); }
+  .rank-up-kicker { font-size: 1.5rem; }
+  .rank-up-dialog { padding: 14px 16px 12px; }
+  .rank-up-dialog h2 { font-size: 1.15rem; margin: 4px 0 6px; }
+  .rank-up-dialog p { font-size: 0.8rem; margin-bottom: 10px; }
+}
+html.force-landscape-portrait .rank-up-overlay { flex-direction: row; flex-wrap: wrap; justify-content: center; align-content: flex-start; gap: 10px 28px; padding: 12px 16px; }
+html.force-landscape-portrait .rank-up-overlay > :first-child, html.force-landscape-portrait .rank-up-overlay > :last-child { margin-top: auto; margin-bottom: auto; }
+html.force-landscape-portrait .rank-up-stage { width: 190px; height: 190px; }
+html.force-landscape-portrait .rank-up-overlay.is-dialog .rank-up-stage { scale: 1; translate: 0 0; }
+html.force-landscape-portrait .rank-up-ring.ring-b { inset: 15px; }
+html.force-landscape-portrait .rank-up-ring.ring-c { inset: 32px; }
+html.force-landscape-portrait .rank-up-burst i { height: 96px; margin-top: -96px; }
+html.force-landscape-portrait .rank-up-stage .rank-emblem-disc { width: 84px; height: 84px; }
+html.force-landscape-portrait .rank-up-stage .rank-emblem-disc svg { width: 40px; height: 40px; }
+html.force-landscape-portrait .rank-up-stage .rank-emblem strong { font-size: 1.1rem; }
+html.force-landscape-portrait .rank-up-old, html.force-landscape-portrait .rank-up-new { translate: -50% -42px; }
+html.force-landscape-portrait .rank-up-side { gap: 10px; width: min(340px, 100%); }
+html.force-landscape-portrait .rank-up-kicker { font-size: 1.5rem; }
+html.force-landscape-portrait .rank-up-dialog { padding: 14px 16px 12px; }
+html.force-landscape-portrait .rank-up-dialog h2 { font-size: 1.15rem; margin: 4px 0 6px; }
+html.force-landscape-portrait .rank-up-dialog p { font-size: 0.8rem; margin-bottom: 10px; }
