@@ -823,3 +823,11 @@ html:has(.rd-scope), body:has(.rd-scope) { overflow-x: clip; overscroll-behavior
 strong.name-with-rank { display: flex; align-items: center; min-width: 0; }
 strong.name-with-rank > .name-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 strong.name-with-rank > .rank-badge { flex: none; }
+
+/* ── Cara Bermain & Kartu, Store ───────────────────────────── */
+a.rd-action-card { text-decoration: none; }
+.rd-learn .rd-home-actions { margin-top: 4px; }
+.rd-store-balance { display: flex; align-items: center; gap: 14px; }
+.rd-store-balance > svg { flex: none; color: var(--rd-gold); }
+.rd-store-balance > div { display: grid; gap: 2px; }
+.rd-store-balance strong { color: var(--rd-cream); font: 700 1.9rem/1 var(--rd-numeric); }

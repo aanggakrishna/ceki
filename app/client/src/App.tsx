@@ -8,7 +8,9 @@ import { AccountAccess } from "./components/AccountAccess";
 import { ProfileSetup } from "./components/ProfileSetup";
 import { PlayerAvatar } from "./components/PlayerAvatar";
 import { RankBadge } from "./components/RankBadge";
-import { ArrowClockwiseIcon, ArrowLeftIcon, ArrowRightIcon, BellIcon, BookOpenTextIcon, CardsThreeIcon, CaretRightIcon, ClipboardTextIcon, ClubIcon, FilmStripIcon, SignOutIcon, GlobeIcon, HouseIcon, LightningIcon, LockSimpleIcon, MagnifyingGlassIcon, RobotIcon, ShareNetworkIcon, SignInIcon, SlidersHorizontalIcon, SparkleIcon, TextboxIcon, UserIcon, UserPlusIcon, UsersIcon, UsersThreeIcon, XIcon, CopyIcon } from "@phosphor-icons/react";
+import { LearnPage } from "./components/LearnPage";
+import { StorePage } from "./components/StorePage";
+import { ArrowClockwiseIcon, ArrowLeftIcon, ArrowRightIcon, BellIcon, BookOpenTextIcon, CaretRightIcon, StorefrontIcon, ClipboardTextIcon, ClubIcon, FilmStripIcon, SignOutIcon, GlobeIcon, HouseIcon, LightningIcon, LockSimpleIcon, MagnifyingGlassIcon, RobotIcon, ShareNetworkIcon, SignInIcon, SlidersHorizontalIcon, SparkleIcon, TextboxIcon, UserIcon, UserPlusIcon, UsersIcon, UsersThreeIcon, XIcon, CopyIcon } from "@phosphor-icons/react";
 import { supabase } from "./lib/supabase";
 import type { GameInviteRow } from "./components/CommunityPage";
 import { AdSpace } from "./components/AdSpace";
@@ -32,6 +34,8 @@ import {
 
 type Screen =
   | "catalog"
+  | "learn"
+  | "store"
   | "profile"
   | "community"
   | "home"
@@ -46,10 +50,10 @@ type Screen =
   | "replay"
   | "live";
 
-const SCREENS: Screen[] = ["home", "catalog", "profile", "community", "offline-setup", "offline-play", "online-lobby", "online-play", "join-link", "shared-profile", "quick-match", "notifications", "replay", "live"];
+const SCREENS: Screen[] = ["home", "catalog", "learn", "store", "profile", "community", "offline-setup", "offline-play", "online-lobby", "online-play", "join-link", "shared-profile", "quick-match", "notifications", "replay", "live"];
 const ROOM_CODE_LENGTH = 4;
 const ROOM_CODE_PATTERN = /[^A-HJ-NP-Z2-9]/g;
-type NavTab = "home" | "catalog" | "public" | "community" | "profile";
+type NavTab = "home" | "store" | "public" | "community" | "profile";
 
 const CommunityPage = lazy(() => import("./components/CommunityPage").then((module) => ({ default: module.CommunityPage })));
 const FriendInviteModal = lazy(() => import("./components/CommunityPage").then((module) => ({ default: module.FriendInviteModal })));
@@ -247,7 +251,7 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
   useEffect(() => {
     if (!online.inRoom) return;
     if (screen === "offline-play" || screen === "offline-setup") return;
-    if (screen === "profile" || screen === "catalog" || screen === "community" || screen === "notifications" || screen === "replay" || screen === "live") return;
+    if (screen === "profile" || screen === "catalog" || screen === "learn" || screen === "store" || screen === "community" || screen === "notifications" || screen === "replay" || screen === "live") return;
     if (online.publicState?.phase === "waiting") {
       setScreen("online-lobby");
     } else if (
@@ -373,11 +377,11 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
   const authPromptLayer = accountPromptVersion > 0 && !["home", "online-lobby", "join-link"].includes(screen)
     ? <AccountAccess openRequest={accountPromptVersion} hideTrigger />
     : null;
-  const navActive: NavTab | null = screen === "catalog" ? "catalog"
+  const navActive: NavTab | null = screen === "store" ? "store"
     : screen === "community" ? "community"
     : screen === "profile" || screen === "shared-profile" ? "profile"
     : screen === "replay" || screen === "live" || (screen === "online-lobby" && (online.inRoom || lobbyMode === "public")) ? "public"
-    : screen === "home" || screen === "quick-match" || screen === "offline-setup" || screen === "online-lobby" ? "home"
+    : screen === "home" || screen === "learn" || screen === "catalog" || screen === "quick-match" || screen === "offline-setup" || screen === "online-lobby" ? "home"
     : null;
   const navigate = (tab: NavTab) => {
     if (tab === "public") openPublicTables();
@@ -1074,7 +1078,9 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
 
   if (screen === "profile") return withMobileNav(<ProfilePage onClose={() => setScreen("home")} onNameChange={saveName} />);
   if (screen === "shared-profile" && sharedProfileCode) return withMobileNav(<SharedProfilePage playerCode={sharedProfileCode} onClose={() => setScreen("home")} />);
-  if (screen === "catalog") return withMobileNav(<CardCatalog onClose={() => setScreen("home")} />);
+  if (screen === "catalog") return withMobileNav(<CardCatalog onClose={() => setScreen("learn")} />);
+  if (screen === "learn") return withMobileNav(<LearnPage onClose={() => setScreen("home")} onOpenTutorial={onOpenTutorial} onOpenCards={() => setScreen("catalog")} />);
+  if (screen === "store") return withMobileNav(<StorePage onClose={() => setScreen("home")} />);
   if (screen === "notifications") return withMobileNav(<NotificationCenter onClose={() => setScreen("home")} onUnreadCountChange={setUnreadNotifications} onJoinRoom={joinRoomByCode} />);
   if (screen === "community") return withMobileNav(<CommunityPage
     onClose={() => setScreen("home")}
@@ -1131,8 +1137,7 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
         </button>
       </div>
       <nav className="rd-home-links" aria-label="Panduan dan akun">
-        <button type="button" onClick={onOpenTutorial}><SparkleIcon size={17} aria-hidden="true" />Cara main</button>
-        <a href="/cara-main.html"><BookOpenTextIcon size={17} aria-hidden="true" />Panduan &amp; aturan</a>
+        <button type="button" onClick={() => setScreen("learn")}><BookOpenTextIcon size={17} aria-hidden="true" />Cara bermain &amp; kartu</button>
         <AccountAccess onOpenProfile={() => setScreen("profile")} openRequest={accountPromptVersion} hideTrigger={accountLinked} />
       </nav>
       <p className="rd-culture-note">
@@ -1199,7 +1204,7 @@ function QuickMatchCountdown({ startedAt }: { startedAt: number }) {
 
 const NAV_ITEMS: { id: NavTab; label: string; Icon: typeof HouseIcon }[] = [
   { id: "home", label: "Beranda", Icon: HouseIcon },
-  { id: "catalog", label: "Kartu", Icon: CardsThreeIcon },
+  { id: "store", label: "Store", Icon: StorefrontIcon },
   { id: "public", label: "Meja Publik", Icon: UsersThreeIcon },
   { id: "community", label: "Komunitas", Icon: UsersIcon },
   { id: "profile", label: "Profil", Icon: UserIcon },
