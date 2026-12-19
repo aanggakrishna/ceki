@@ -4,10 +4,12 @@ import { CARD_DEFS, RANK_TIERS, cardImagePath } from "@ceki/shared";
 import { ITEM_TYPE_LABEL, RARITY_LABEL, storeImageUrl, type ItemType, type Rarity } from "../lib/store";
 import { IMAGE_LIMITS, compressImage, formatBytes } from "../lib/imageCompress";
 import { formatNumber, rpc, serverRequest, uploadImage } from "./api";
+import { ReactionEmojisPanel, TableActionsPanel, TableSoundsPanel } from "./SocialPanels";
 
-type Sub = "categories" | "products" | "bots" | "cards";
+type Sub = "categories" | "products" | "actions" | "sounds" | "emojis" | "bots" | "cards";
 const SUBS: { id: Sub; label: string }[] = [
-  { id: "categories", label: "Kategori" }, { id: "products", label: "Produk" }, { id: "bots", label: "Nama Bot" }, { id: "cards", label: "Kartu" },
+  { id: "categories", label: "Kategori" }, { id: "products", label: "Produk" }, { id: "actions", label: "Aksi Meja" },
+  { id: "sounds", label: "Suara" }, { id: "emojis", label: "Emoji Reaksi" }, { id: "bots", label: "Nama Bot" }, { id: "cards", label: "Kartu" },
 ];
 
 export function MasterDataTab() {
@@ -17,6 +19,9 @@ export function MasterDataTab() {
     <div className="admin-chips is-tabs">{SUBS.map((item) => <button key={item.id} type="button" aria-pressed={sub === item.id} onClick={() => setSub(item.id)}>{item.label}</button>)}</div>
     {sub === "categories" && <CategoriesPanel />}
     {sub === "products" && <ProductsPanel />}
+    {sub === "actions" && <TableActionsPanel />}
+    {sub === "sounds" && <TableSoundsPanel />}
+    {sub === "emojis" && <ReactionEmojisPanel />}
     {sub === "bots" && <BotsPanel />}
     {sub === "cards" && <CardsPanel />}
   </section>;

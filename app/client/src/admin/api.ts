@@ -42,6 +42,23 @@ export async function uploadImage(blob: Blob, folder: string, name: string): Pro
   return { path: body.path, bytes: Number(body.bytes ?? blob.size) };
 }
 
+/** Upload a sound file (MP3, M4A, AAC, OGG, WAV, WebM) to the storage folder; returns its /storage/… path. */
+export async function uploadAudio(file: Blob, name: string): Promise<{ path: string; bytes: number }> {
+  const token = (await supabase?.auth.getSession())?.data.session?.access_token;
+  const query = new URLSearchParams({ kind: "audio", folder: "sounds", name });
+  const res = await fetch(`/api/admin/upload?${query}`, {
+    method: "POST",
+    headers: { "X-Ceki-Admin": "1", "Content-Type": file.type || "application/octet-stream", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    body: file,
+  });
+  if (res.status === 401) throw new Error("Sesi habis. Masuk lagi.");
+  if (res.status === 403) throw new Error("Akun ini bukan admin.");
+  if (res.status === 413) throw new Error("File suara terlalu besar (maks 1 MB).");
+  const body = await res.json().catch(() => null) as { path?: string; bytes?: number; error?: string } | null;
+  if (!res.ok || !body?.path) throw new Error(body?.error ?? "Unggah gagal.");
+  return { path: body.path, bytes: Number(body.bytes ?? file.size) };
+}
+
 export function formatDate(value: string | null | undefined, withTime = true): string {
   if (!value) return "—";
   return new Intl.DateTimeFormat("id-ID", {

@@ -46,13 +46,26 @@ export type GamePhase =
 
 export type DrawSource = "stock" | "discard";
 
-export type TableActionKind = "shake" | "coffee" | "cigarette" | "rice" | "tingle";
+/** Code of a table action from master data (table_actions), e.g. "coffee". */
+export type TableActionKind = string;
+export type TableActionEffect = "none" | "shake" | "smoke" | "ants";
+export type TableActionDef = { code: TableActionKind; title: string; line: string; icon: string; effect: TableActionEffect; sound_path?: string | null };
+/** Soundboard entry from master data (table_sounds). */
+export type TableSoundDef = { code: string; name: string; sound_path: string; emoji?: string | null };
+/** Someone at the table played a soundboard sound. */
+export type TableSoundNotice = { id: string; code: string; name: string; soundPath: string; playerName: string; at: number; cooldownUntil: number };
 export type TableActionNotice = {
   id: string;
   kind: TableActionKind;
   playerName: string;
   at: number;
   cooldownUntil: number;
+  /** Copied from the action when it was sent, so every player sees the same text and effect. */
+  line?: string;
+  icon?: string;
+  effect?: TableActionEffect;
+  /** Sound to play with the action, if one is set. */
+  soundPath?: string | null;
 };
 export type PlayerReaction = { id: string; playerId: string; playerName: string; emoji: string; at: number };
 export type WaitingType = "mecari" | "nyaga";

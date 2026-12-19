@@ -16,6 +16,11 @@ export const SETTING_DEFAULTS = {
   leave_penalty_after_sec: 120,
   checkin_base: 10,
   store_enabled: true as boolean,
+  sounds_enabled: true as boolean,
+  action_sounds_enabled: true as boolean,
+  sound_cooldown_sec: 8,
+  sound_volume_percent: 80,
+  sound_max_duration_sec: 6,
 };
 export type PublicSettings = typeof SETTING_DEFAULTS;
 
