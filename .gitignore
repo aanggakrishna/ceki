@@ -33,3 +33,6 @@ app/shared/data/
 # Local uploads (dev server) and the Docker storage mount on a laptop
 .ceki-storage/
 /storage/
+
+# Local content folder, not part of the app
+/content/
