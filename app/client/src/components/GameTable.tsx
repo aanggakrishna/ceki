@@ -574,6 +574,8 @@ export function GameTable({
     publicState.discardPiles[previous.id]?.at(-1)?.instanceId === latestDiscard.instanceId;
   const waits = useMemo(() => getWaits(privateView?.hand ?? []), [privateView?.hand]);
   const activeWait = waits[0];
+  /** Every card that wins now; a lima waits on both of its pairs. */
+  const waitTargets = useMemo(() => [...new Set(waits.flatMap((w) => w.targets))], [waits]);
   const melds = useMemo(() => activeWait?.melds ?? handGroups(privateView?.hand ?? []), [activeWait, privateView?.hand]);
   const baliName = useCardName();
   const blockedDiscardIds = useMemo(() => new Set(privateView?.blockedDiscardIds ?? []), [privateView?.blockedDiscardIds]);
@@ -988,7 +990,7 @@ export function GameTable({
       </div>}
 
       <div className="status-bar">
-        {!ended && !dealing && privateView && <GameGuide melds={melds} waiting={activeWait} />}
+        {!ended && !dealing && privateView && <GameGuide melds={melds} waiting={activeWait} targets={waitTargets} />}
         {preparing && !dealing && <div className="arrange-countdown" role="status">Susun kartu · {Math.ceil((ready-now)/1000)} dtk</div>}
         <span className="status-phase hide-compact" hidden={preparing}>
           {ended
@@ -1180,13 +1182,7 @@ export function GameTable({
         {activeWait && !ended && !dealing && (
           <div className="win-ready-banner" role="status">
             <strong>{activeWait.type.toUpperCase()}{activeWait.lima && " LIMA"}</strong>
-            {activeWait.lima ? waits.map(w => (
-              <button key={w.pairCardId} aria-pressed={w === activeWait} disabled={spectator}
-                onClick={() => {
-                  const ids = w.pair.map(c => c.instanceId);
-                  onReorder([...ids, ...handIds.filter(id => !ids.includes(id))]);
-                }}>{baliName(w.pairCardId)}</button>
-            )) : <span>Tunggu {activeWait.targets.map(baliName).join(" / ")}</span>}
+            <span>Tunggu {waitTargets.map(baliName).join(" / ")}</span>
           </div>
         )}
 

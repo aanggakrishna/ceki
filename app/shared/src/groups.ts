@@ -94,8 +94,11 @@ export interface Wait {
   targets: string[];
 }
 
-// A lima consists of A A B B C in one family. The first selected pair
-// determines the wait. Reordering it to the front also works online.
+/** Soca among the three finished groups: mecari has exactly one, nyaga two or more. */
+const socaFits = (type: WaitingType, soca: number) => type === "nyaga" ? soca >= 2 : soca === 1;
+
+// A lima consists of A A B B C in one family. Either pair can be the wait
+// (A A + B B C waits for A, B B + A A C waits for B), so both count at once.
 export function getWaits(hand: CardInstance[]): Wait[] {
   if (hand.length !== 11) return [];
   const options: Wait[] = [];
@@ -114,7 +117,7 @@ export function getWaits(hand: CardInstance[]): Wait[] {
       for (const type of ["nyaga", "mecari"] as const) {
         if (type === "mecari" && !identical) continue;
         const melds = findMeldPartition(rest, ms =>
-          ms.filter(m => m.kind === "soca").length === (type === "nyaga" ? 2 : 1));
+          socaFits(type, ms.filter(m => m.kind === "soca").length));
         if (!melds) continue;
         const lima = identical && melds.some(m => m.kind === "serigat-dua" &&
           m.cards.every(c => c.cardId !== first.cardId && getCardDef(c.cardId).frameIndex === edge));
@@ -133,11 +136,21 @@ export function getWaitingHand(hand: CardInstance[]): Wait | null {
   return getWaits(hand)[0] ?? null;
 }
 
+/**
+ * Does this card finish the hand? Every wait counts, not just the first one,
+ * so both pairs of a lima win. A completion that makes a soca is preferred,
+ * because a self-drawn soca is Ngandang.
+ */
 export function completeWait(hand: CardInstance[], card: CardInstance) {
-  const wait = getWaitingHand(hand);
-  if (!wait?.targets.includes(card.cardId)) return null;
-  const last = canFormMeld([...wait.pair, card]);
-  return last ? { wait, last, melds: [...wait.melds, last] } : null;
+  let found: { wait: Wait; last: Meld; melds: Meld[] } | null = null;
+  for (const wait of getWaits(hand)) {
+    if (!wait.targets.includes(card.cardId)) continue;
+    const last = canFormMeld([...wait.pair, card]);
+    if (!last) continue;
+    if (last.kind === "soca") return { wait, last, melds: [...wait.melds, last] };
+    found ??= { wait, last, melds: [...wait.melds, last] };
+  }
+  return found;
 }
 
 export function getWaitingType(hand: CardInstance[]): WaitingType | null {
@@ -150,23 +163,14 @@ export function isCekiHand(hand: CardInstance[]): boolean {
 }
 
 /**
- * A 12-card win is four complete melds. The winning patterns are the
- * completed forms of mecari (2 soca + 2 serigat) and nyaga (3 soca +
- * 1 serigat). Checking the complete hand also handles every valid meld
- * partition, even when a hand has more than one possible grouping.
+ * A 12-card win is four complete melds with at least two soca: completed
+ * mecari (2 soca + 2 serigat) or completed nyaga (2–3 soca before the last
+ * group, so 2, 3 or 4 soca in total). Checking the complete hand also handles
+ * every valid meld partition, even when a hand has more than one grouping.
  */
 export function isWinningHand(hand: CardInstance[]): boolean {
   if (hand.length !== 12) return false;
-  return (
-    findMeldPartition(hand, (melds) => {
-      const socaCount = melds.filter((meld) => meld.kind === "soca").length;
-      const serigatCount = melds.filter((meld) => meld.kind !== "soca").length;
-      return (
-        (socaCount === 2 && serigatCount === 2) ||
-        (socaCount === 3 && serigatCount === 1)
-      );
-    }) !== null
-  );
+  return findMeldPartition(hand, (melds) => melds.filter((meld) => meld.kind === "soca").length >= 2) !== null;
 }
 
 /** How many cards of each frame/honor key (for bot heuristics). */

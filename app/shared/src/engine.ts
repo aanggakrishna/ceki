@@ -416,10 +416,15 @@ export function applyAction(
       }
       const [card] = actor.hand.splice(idx, 1);
       // The taker discarding the same card lifts one lock on the original owner.
+      // Any copy counts: taking A#1 and later throwing A#2 releases it too.
       const released = s.discardLocks!.findIndex((l) => l.takerId === actor.id && l.cardId === card!.cardId);
       if (released !== -1) s.discardLocks!.splice(released, 1);
-      if (s.takenFromDiscard![actor.id]) {
-        s.takenFromDiscard![actor.id] = s.takenFromDiscard![actor.id]!.filter((c) => c.instanceId !== card!.instanceId);
+      const taken = s.takenFromDiscard![actor.id];
+      if (taken) {
+        // Clear the matching "Diambil" card as well, so the table no longer shows it as held.
+        const exact = taken.findIndex((c) => c.instanceId === card!.instanceId);
+        const index = exact !== -1 ? exact : taken.findIndex((c) => c.cardId === card!.cardId);
+        if (index !== -1) s.takenFromDiscard![actor.id] = taken.filter((_, i) => i !== index);
       }
       (s.discardPiles[actor.id] ??= []).push(card!);
       s.discardOrder.push(card!.instanceId);

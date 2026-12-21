@@ -69,7 +69,7 @@ export function CardCatalog({ onClose }: { onClose: () => void }) {
   </main>;
 }
 
-export function GameGuide({ melds, waiting }: { melds: Meld[]; waiting?: Wait }) {
+export function GameGuide({ melds, waiting, targets }: { melds: Meld[]; waiting?: Wait; targets: string[] }) {
   const baliName = useCardName();
   const [enabled, setEnabled] = useState(false);
   const soca = melds.filter(m => m.kind === "soca").length;
@@ -77,10 +77,10 @@ export function GameGuide({ melds, waiting }: { melds: Meld[]; waiting?: Wait })
   return <aside className="game-guide">
     <button className="secondary" aria-pressed={enabled} onClick={() => setEnabled(!enabled)}>Bantuan {enabled ? "ON" : "OFF"}</button>
     {count && <div role="status">
-      <strong>Mecari · Soca {count.soca}/1 · Serigat {count.serigat}/2<br />Nyaga · Soca {count.soca}/2 · Serigat {count.serigat}/1</strong>
-      <p>Mecari perlu satu pasangan kembar. Nyaga cukup dua kartu setepi. Keduanya menang lewat bukaan kocokan.</p>
-      <p>{waiting ? "Tunggu " + waiting.targets.map(id => baliName(id)).join(" / ") : "Susun tiga kelompok dan sisakan dua kartu tunggu."}</p>
-      {waiting?.lima && <p>Pilih salah satu pasangan di bawah meja. Pasangan terdepan menjadi carian atau jagaan.</p>}
+      <strong>Mecari · Soca {count.soca}/1 · Serigat {count.serigat}/2<br />Nyaga · Soca {count.soca}/2+ · Serigat sisanya</strong>
+      <p>Mecari: tepat satu soca dan sepasang kartu kembar. Nyaga: dua atau tiga soca dan dua kartu setepi. Keduanya menang lewat bukaan kocokan.</p>
+      <p>{waiting ? "Tunggu " + targets.map(id => baliName(id)).join(" / ") : "Susun tiga kelompok dan sisakan dua kartu tunggu."}</p>
+      {waiting?.lima && <p>Pola lima: kedua pasangan kembar sama-sama ditunggu.</p>}
     </div>}
   </aside>;
 }
