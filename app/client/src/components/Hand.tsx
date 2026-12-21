@@ -79,6 +79,8 @@ interface Props {
   isDragging?: boolean;
   /** Cards that may not be discarded yet (discard-take lock). */
   blockedIds?: Set<string>;
+  /** Opens the player detail card when the avatar or name is tapped. */
+  onOpenPlayer?: () => void;
 }
 
 export function Hand({
@@ -94,6 +96,7 @@ export function Hand({
   onDiscardSelected,
   ids, melds, discard, isDragging = false,
   blockedIds,
+  onOpenPlayer,
 }: Props) {
   const baliName = useCardName();
   const groups = new Map(melds.flatMap((meld, i) => meld.cards.map(card =>
@@ -109,10 +112,16 @@ export function Hand({
       <div className="hand-area" ref={handRef as React.RefObject<HTMLDivElement>}>
         <div className="hand-toolbar">
           <h3>{cards.length} kartu</h3>
-          {playerId && <span className="hand-player-identity" data-reaction-avatar={playerId}>
-            <PlayerAvatar name={playerName} avatar_style={avatarStyle ?? "lorelei-neutral"} avatar_seed={avatarSeed || playerId} className="hand-player-avatar" />
-            <span>{playerName}</span>
-          </span>}
+          {playerId && (onOpenPlayer
+            ? <button type="button" className="hand-player-identity seat-player-button" data-reaction-avatar={playerId} onClick={onOpenPlayer}
+                aria-label={`Lihat detail ${playerName}`} data-tooltip="Detail pemain">
+                <PlayerAvatar name={playerName} avatar_style={avatarStyle ?? "lorelei-neutral"} avatar_seed={avatarSeed || playerId} className="hand-player-avatar" />
+                <span>{playerName}</span>
+              </button>
+            : <span className="hand-player-identity" data-reaction-avatar={playerId}>
+                <PlayerAvatar name={playerName} avatar_style={avatarStyle ?? "lorelei-neutral"} avatar_seed={avatarSeed || playerId} className="hand-player-avatar" />
+                <span>{playerName}</span>
+              </span>)}
           {selected && <strong className="hand-name" aria-live="polite">{baliName(selected.cardId)}</strong>}
           <p className="hint hand-hint hide-compact">
             Geser untuk menyusun · Pilih kartu untuk melihat namanya

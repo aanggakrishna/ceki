@@ -132,6 +132,8 @@ export interface PublicGameState {
   revealedHands: Record<string, CardInstance[]> | null;
   /** Melds for each player when ended (null entry = cannot cleanly group). */
   revealedMelds: Record<string, RevealedMeld[] | null> | null;
+  /** Cards left in the stock when the game ended, next draw first. Null while the game runs. */
+  revealedStock?: CardInstance[] | null;
   /** Card that completed the winning group. */
   winningCard: CardInstance | null;
   /** Cards each player took from a discard pile and still holds. */
