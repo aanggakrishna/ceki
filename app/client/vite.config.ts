@@ -39,6 +39,14 @@ export default defineConfig({
         globPatterns: ["**/*.{js,css,html,ico,png,svg,woff2,jpg}"],
         globIgnores: ["**/lorelei-neutral.min-*.js", "**/bottts-neutral.min-*.js", "**/adventurer-neutral.min-*.js", "**/fun-emoji.min-*.js"],
         runtimeCaching: [{
+          urlPattern: /\/sounds\/card-(?:shuffle|deal|discard)\.mp3$/,
+          handler: "CacheFirst",
+          options: {
+            cacheName: "ceki-card-effects",
+            expiration: { maxEntries: 3, maxAgeSeconds: 31536000 },
+            cacheableResponse: { statuses: [0, 200] },
+          },
+        }, {
           urlPattern: /\/assets\/(?:lorelei-neutral|bottts-neutral|adventurer-neutral|fun-emoji)\.min-[\w-]+\.js$/,
           handler: "CacheFirst",
           options: {

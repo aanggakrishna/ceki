@@ -52,6 +52,35 @@ export function playTableSound(path: string | null | undefined, volumePercent = 
   }
 }
 
+/** Loop a short sound while an animation is active and stop it on cleanup or mute. */
+export function playTableSoundLoop(path: string | null | undefined, volumePercent = 80): () => void {
+  const url = soundUrl(path);
+  if (!url || isTableSoundMuted()) return () => undefined;
+  let audio: HTMLAudioElement;
+  try {
+    current?.pause();
+    audio = new Audio(url);
+    audio.loop = true;
+    audio.volume = Math.min(1, Math.max(0.05, volumePercent / 100));
+    current = audio;
+    void audio.play().catch(() => undefined);
+  } catch {
+    return () => undefined;
+  }
+  const onMuteChange = (event: Event) => {
+    const muted = Boolean((event as CustomEvent<boolean>).detail);
+    if (muted) audio.pause();
+    else if (current === audio) void audio.play().catch(() => undefined);
+  };
+  window.addEventListener(SOUND_MUTE_EVENT, onMuteChange);
+  return () => {
+    window.removeEventListener(SOUND_MUTE_EVENT, onMuteChange);
+    audio.pause();
+    audio.currentTime = 0;
+    if (current === audio) current = null;
+  };
+}
+
 export const VICTORY_SOUND = "/sounds/victory.mp3";
 
 /** Victory sound at the end of a won game; falls back to the built-in chime if the file cannot play. */

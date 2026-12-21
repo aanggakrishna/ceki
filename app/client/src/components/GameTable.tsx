@@ -2,7 +2,7 @@ import { useCardName } from "../lib/cardNames";
 import { getWaits, getWaitingType, SHUFFLE_MS, PACKET_MS, ARRANGE_MS } from "@ceki/shared";
 import { handGroups } from "../lib/handGroups";
 import { GameGuide } from "./GameGuide";
-import { playCardSound, playReactionSound, playVictorySound } from "../lib/cardSound";
+import { playReactionSound, playVictorySound } from "../lib/cardSound";
 import {
   useCallback,
   useEffect,
@@ -42,7 +42,7 @@ import { RankUpOverlay, shouldCelebrate } from "./RankUpOverlay";
 import { GamePlayerModal } from "./GamePlayerModal";
 import { usePublicSettings, type PublicSettings } from "../lib/publicSettings";
 import { ActionIcon, useSocialLists } from "../lib/tableActions";
-import { playTableSound, playVictoryFanfare, useTableSoundMuted, useTableSounds } from "../lib/tableSounds";
+import { playTableSound, playTableSoundLoop, playVictoryFanfare, useTableSoundMuted, useTableSounds } from "../lib/tableSounds";
 import { seatAvatar } from "../lib/avatars";
 import { ShareSheet } from "./ShareSheet";
 import { SITE_URL, type ShareStatus } from "../lib/share";
@@ -477,6 +477,22 @@ export function GameTable({
   const preparing = now < ready;
   const dealtStep = Math.floor((now - firstPacket) / PACKET_MS);
   const dealing = preparing && dealtStep < steps;
+  const shuffling = dealing && dealtStep < 0;
+  const lastDealSound = useRef<string | null>(null);
+  useEffect(() => {
+    if (!shuffling) return;
+    return playTableSoundLoop("/sounds/card-shuffle.mp3", 45);
+  }, [shuffling]);
+  useEffect(() => {
+    if (!dealing || dealtStep < 0 || dealtStep >= steps) {
+      lastDealSound.current = null;
+      return;
+    }
+    const soundKey = `${ready}:${dealtStep}`;
+    if (lastDealSound.current === soundKey) return;
+    lastDealSound.current = soundKey;
+    playTableSound("/sounds/card-deal.mp3", 55);
+  }, [dealing, dealtStep, ready, steps]);
   useEffect(() => {
     if (!preparing) return;
     const next = now < firstPacket ? firstPacket
@@ -708,7 +724,7 @@ export function GameTable({
       const isSelf = action.playerId === playerId;
       const seatEl = seatRefs.current.get(action.playerId) ?? null;
 
-      if (action.kind !== "win") playCardSound(action.kind === "discard" ? "discard" : "draw");
+      if (action.kind !== "win") playTableSound(action.kind === "discard" ? "/sounds/card-discard.mp3" : "/sounds/card-deal.mp3", 60);
       if (action.kind === "draw_stock") {
         await playFly({
           from: rectOf(stockRef.current),
@@ -786,9 +802,9 @@ export function GameTable({
       (la.includes("discarded") || la.includes("auto")) &&
       !la.includes("wins");
 
-    if (publicState.phase === "ended" && publicState.winningCard) playCardSound("draw");
+    if (publicState.phase === "ended" && publicState.winningCard) playTableSound("/sounds/card-deal.mp3", 60);
     if (!isDrawStock && !isDrawDiscard && !isDiscarded) return;
-    playCardSound(isDiscarded ? "discard" : "draw");
+    playTableSound(isDiscarded ? "/sounds/card-discard.mp3" : "/sounds/card-deal.mp3", 60);
 
     const actorPlayer = prev.players.find(p => p.seat === prev.currentSeat);
     if (!actorPlayer) return;
