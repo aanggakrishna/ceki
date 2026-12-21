@@ -8,6 +8,24 @@ export const RARITY_LABEL: Record<Rarity, string> = { common: "Biasa", rare: "La
 export type ItemType = "card_back" | "frame" | "table";
 export const ITEM_TYPE_LABEL: Record<ItemType, string> = { card_back: "Motif kartu", frame: "Bingkai avatar", table: "Tema meja" };
 
+const generatedAssetFallbacks: Record<string, string> = {
+  "/store/cover-bali-klasik.svg": "/store/cover-bali-klasik.webp",
+  "/store/cover-bali-modern.svg": "/store/cover-bali-modern.webp",
+  "/store/cover-bali-8bit.svg": "/store/cover-bali-8bit.webp",
+  "/store/cover-bali-minimal.svg": "/store/cover-bali-minimal.webp",
+  "/store/cover-bali-abstrak.svg": "/store/cover-bali-abstrak.webp",
+  "/store/table-jati.svg": "/store/table-bali-klasik.webp",
+  "/store/table-segara.svg": "/store/table-bali-modern.webp",
+  "/store/table-pura-malam.svg": "/store/table-bali-abstrak.webp",
+};
+const generatedFrameFallbacks: Record<string, string> = {
+  "shop-bingkai-bali-klasik": "/store/frame-bali-klasik.webp",
+  "shop-bingkai-bali-modern": "/store/frame-bali-modern.webp",
+  "shop-bingkai-bali-8bit": "/store/frame-bali-8bit.webp",
+  "shop-bingkai-bali-minimal": "/store/frame-bali-minimal.webp",
+  "shop-bingkai-bali-abstrak": "/store/frame-bali-abstrak.webp",
+};
+
 /**
  * Image URL for a product. Uploads are saved by the game server under /storage/…,
  * seed images ship with the app under /store/…, and full URLs are used as is.
@@ -15,12 +33,19 @@ export const ITEM_TYPE_LABEL: Record<ItemType, string> = { card_back: "Motif kar
  */
 export function storeImageUrl(path: string | null | undefined): string | null {
   if (!path) return null;
+  if (generatedAssetFallbacks[path]) return generatedAssetFallbacks[path];
   if (path.startsWith("/") || /^https?:\/\//.test(path)) return path;
   return `/storage/${path.replace(/^\.?\/+/, "")}`;
 }
 
-export type FrameStyle = { color: string; style: "solid" | "double" | "glow" | "spin" | "shimmer" | "spin-glow" | "fire" | "pixel" };
-let frameStyles: Map<string, FrameStyle> | null = null;
+export type FrameStyle = { color: string; style: "solid" | "double" | "glow" | "spin" | "shimmer" | "spin-glow" | "fire" | "pixel"; imagePath: string | null };
+// Keep generated frame art available even when the store RPC is unavailable or
+// an older database function returns no catalog rows.
+let frameStyles: Map<string, FrameStyle> | null = new Map(Object.entries(generatedFrameFallbacks).map(([code, imagePath]) => [code, {
+  color: "#e2c27c",
+  style: "glow" as const,
+  imagePath,
+}]));
 let frameStylesPromise: Promise<Map<string, FrameStyle>> | null = null;
 const frameListeners = new Set<() => void>();
 
@@ -28,11 +53,15 @@ const frameListeners = new Set<() => void>();
 export function loadShopFrameStyles(force = false): Promise<Map<string, FrameStyle>> {
   if (!force && frameStylesPromise) return frameStylesPromise;
   frameStylesPromise = (async () => {
-    const map = new Map<string, FrameStyle>();
+    const map = new Map(frameStyles ?? []);
     if (supabase) {
       const { data } = await supabase.rpc("get_store_frame_styles");
-      for (const row of (data ?? []) as Array<{ item_code: string; accent_color: string; frame_style: FrameStyle["style"] }>) {
-        map.set(row.item_code, { color: row.accent_color, style: row.frame_style });
+      for (const row of (data ?? []) as Array<{ item_code: string; accent_color: string; frame_style: FrameStyle["style"]; image_path: string | null }>) {
+        map.set(row.item_code, {
+          color: row.accent_color,
+          style: row.frame_style,
+          imagePath: row.image_path ?? generatedFrameFallbacks[row.item_code] ?? null,
+        });
       }
     }
     frameStyles = map;

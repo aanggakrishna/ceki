@@ -1104,7 +1104,8 @@ html.has-table-theme .table {
   color: var(--rd-gold);
 }
 .store-item-art img { max-width: 100%; max-height: 100%; border-radius: 8px; object-fit: contain; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35); }
-.store-item-art.type-card_back img { width: auto; height: 100%; max-width: none; aspect-ratio: 1 / 2.16; object-fit: cover; }
+.store-item-art.type-card_back { aspect-ratio: 0.78; padding: 14px; }
+.store-item-art.type-card_back img { width: auto; height: 100%; max-width: 100%; aspect-ratio: 1 / 2.2; object-fit: contain; }
 .store-item-art.type-table img { width: 100%; aspect-ratio: 16 / 10; object-fit: cover; }
 .store-item-art .store-frame-preview.player-avatar { width: 46%; height: auto; aspect-ratio: 1; background: #e9d6a6; border: 0; }
 .store-rarity {

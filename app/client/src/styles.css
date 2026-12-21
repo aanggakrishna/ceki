@@ -2328,6 +2328,22 @@ button:focus-visible, input:focus-visible, select:focus-visible, .hand-card-wrap
 /* Profile rewards and locally generated DiceBear avatars. */
 .player-avatar { display:grid; flex:none; width:38px; height:38px; overflow:hidden; place-items:center; border:1px solid rgba(237,202,131,.42); border-radius:50%; color:var(--gold); background:#173b31; font-weight:800; }
 .player-avatar img { display:block; width:100%; height:100%; object-fit:cover; }
+.player-avatar.has-frame.frame-shop { position:relative; overflow:visible; }
+.player-avatar.has-frame.frame-shop > img:not(.player-avatar-frame-art) { border-radius:50%; }
+.player-avatar.has-frame.frame-shop .player-avatar-frame-art { position:absolute; z-index:4; left:50%; top:50%; width:146%; height:146%; max-width:none; object-fit:contain; border-radius:0; transform:translate(-50%,-50%); pointer-events:none; }
+.player-avatar.has-frame.frame-shop.has-frame-art { outline:0; animation:none; }
+.player-avatar.has-frame.frame-shop.has-frame-art::after { display:none; }
+.player-avatar.has-frame.frame-shop.has-frame-art.frame-style-spin .player-avatar-frame-art { animation: frame-art-spin 16s linear infinite; }
+.player-avatar.has-frame.frame-shop.has-frame-art.frame-style-glow .player-avatar-frame-art { animation: frame-art-glow 2.5s ease-in-out infinite; }
+.player-avatar.has-frame.frame-shop.has-frame-art.frame-style-pixel .player-avatar-frame-art { image-rendering:pixelated; animation: frame-art-pixel 1.8s steps(4,end) infinite; }
+.player-avatar.has-frame.frame-shop.has-frame-art.frame-style-shimmer .player-avatar-frame-art { animation: frame-art-shimmer 3s ease-in-out infinite; }
+.player-avatar.has-frame.frame-shop.has-frame-art.frame-style-fire .player-avatar-frame-art { animation: frame-art-fire 1.25s ease-in-out infinite alternate; }
+@keyframes frame-art-spin { to { rotate:360deg; } }
+@keyframes frame-art-glow { 50% { filter:drop-shadow(0 0 7px #67f0c1) brightness(1.08); } }
+@keyframes frame-art-pixel { 50% { filter:drop-shadow(0 0 6px #f1a94b) brightness(1.15); } }
+@keyframes frame-art-shimmer { 50% { filter:brightness(1.2) drop-shadow(0 0 5px #fff2bd); } }
+@keyframes frame-art-fire { from { filter:drop-shadow(0 0 4px #ff392c); } to { filter:drop-shadow(0 0 12px #ff9c38) brightness(1.08); } }
+@media (prefers-reduced-motion:reduce) { .player-avatar.has-frame.frame-shop.has-frame-art .player-avatar-frame-art { animation:none !important; } }
 .profile-avatar.player-avatar { width:76px; height:76px; border:1px solid rgba(232,195,106,.7); background:linear-gradient(145deg,#ffe0a1,#c7a14d); box-shadow:0 8px 24px rgba(0,0,0,.22); }
 .profile-change-avatar { flex:none; margin-left:auto; }
 .profile-rewards { display:grid; grid-template-columns:minmax(0,1fr) auto auto; align-items:center; gap:20px; padding:20px; border:1px solid rgba(237,202,131,.3); border-radius:18px; background:radial-gradient(ellipse at 0% 100%,rgba(92,201,157,.12),transparent 55%),rgba(9,38,31,.78); }

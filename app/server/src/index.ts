@@ -401,14 +401,17 @@ function emitRoom(io: Server, room: Room): void {
   }
 }
 
-/** Highest-ranked owner chooses each shared cosmetic. Room owner breaks a rank tie. */
+/** Highest-ranked cosmetic owner chooses. The room owner controls the slot when nobody owns that kind. */
 function roomPublicState(room: Room): PublicGameState {
   const publicState = toPublicState(room.state);
-  const choose = (ownsKey: "ownsCardBackSkin" | "ownsTableSkin") => room.state.players
-    .filter((player) => player.kind === "human" && player[ownsKey])
-    .sort((a, b) => (b.rankRp ?? -1) - (a.rankRp ?? -1)
-      || Number(b.id === room.state.ownerId) - Number(a.id === room.state.ownerId)
-      || a.seat - b.seat)[0];
+  const choose = (ownsKey: "ownsCardBackSkin" | "ownsTableSkin") => {
+    const eligible = room.state.players
+      .filter((player) => player.kind === "human" && player[ownsKey])
+      .sort((a, b) => (b.rankRp ?? -1) - (a.rankRp ?? -1)
+        || Number(b.id === room.state.ownerId) - Number(a.id === room.state.ownerId)
+        || a.seat - b.seat);
+    return eligible[0] ?? room.state.players.find((player) => player.kind === "human" && player.id === room.state.ownerId);
+  };
   const cardBackOwner = choose("ownsCardBackSkin");
   const tableOwner = choose("ownsTableSkin");
   publicState.roomCosmetics = {
