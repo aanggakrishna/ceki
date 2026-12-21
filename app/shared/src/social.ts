@@ -15,11 +15,16 @@ export const DEFAULT_TABLE_ACTIONS: TableActionDef[] = [
 
 /** Soundboard sounds shipped with the app (client/public/sounds). */
 export const DEFAULT_TABLE_SOUNDS: TableSoundDef[] = [
-  { code: "gong", name: "Gong", sound_path: "/sounds/gong.mp3", emoji: "🔔" },
-  { code: "kulkul", name: "Kulkul", sound_path: "/sounds/kulkul.mp3", emoji: "🪵" },
-  { code: "tepuk", name: "Tepuk tangan", sound_path: "/sounds/tepuk.mp3", emoji: "👏" },
-  { code: "ting", name: "Ting!", sound_path: "/sounds/ting.mp3", emoji: "✨" },
-  { code: "tadaa", name: "Tadaa", sound_path: "/sounds/tadaa.mp3", emoji: "🎉" },
+  { code: "dar", name: "Dar", sound_path: "/sounds/dar.m4a", emoji: null },
+  { code: "kentut", name: "Kentut", sound_path: "/sounds/kentut.m4a", emoji: null },
+  { code: "sus", name: "sus", sound_path: "/sounds/sus.m4a", emoji: null },
+  { code: "sayalawan", name: "Saya Lawan", sound_path: "/sounds/sayalawan.m4a", emoji: null },
+  { code: "haha", name: "haha", sound_path: "/sounds/haha.m4a", emoji: null },
+  { code: "prikitiw", name: "prikitiw", sound_path: "/sounds/prikitiw.m4a", emoji: null },
+  { code: "woysantai", name: "woy santai", sound_path: "/sounds/woysantai.m4a", emoji: null },
+  { code: "berisik", name: "berisik", sound_path: "/sounds/berisik.m4a", emoji: null },
+  { code: "akh", name: "akh", sound_path: "/sounds/akh.m4a", emoji: null },
+  { code: "ahanime", name: "ah anime", sound_path: "/sounds/ahanime.m4a", emoji: null },
 ];
 
 export const DEFAULT_REACTION_EMOJIS = ["😀", "😂", "😍", "😮", "👏", "🔥", "😭", "😎"];
