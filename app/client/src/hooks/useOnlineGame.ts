@@ -645,6 +645,10 @@ export function useOnlineGame() {
     });
   }, [rejoining]);
 
+  const refreshRoomCosmetics = useCallback(() => {
+    if (socketRef.current?.connected && !rejoining) socketRef.current.emit("game:cosmetics-refresh");
+  }, [rejoining]);
+
   const sendPlayerReaction = useCallback((emoji: string): boolean => {
     const socket = socketRef.current;
     if (!socket?.connected || rejoining) return false;
@@ -855,6 +859,7 @@ export function useOnlineGame() {
     tableSoundNotice,
     soundCooldownUntil,
     sendTableSound,
+    refreshRoomCosmetics,
     voiceOn,
     voiceBusy,
     voiceError,

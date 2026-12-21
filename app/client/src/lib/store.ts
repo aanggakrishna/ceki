@@ -19,7 +19,7 @@ export function storeImageUrl(path: string | null | undefined): string | null {
   return `/storage/${path.replace(/^\.?\/+/, "")}`;
 }
 
-export type FrameStyle = { color: string; style: "solid" | "double" | "glow" };
+export type FrameStyle = { color: string; style: "solid" | "double" | "glow" | "spin" | "shimmer" | "spin-glow" | "fire" | "pixel" };
 let frameStyles: Map<string, FrameStyle> | null = null;
 let frameStylesPromise: Promise<Map<string, FrameStyle>> | null = null;
 const frameListeners = new Set<() => void>();

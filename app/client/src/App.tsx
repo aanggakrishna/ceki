@@ -672,6 +672,7 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
           tableSoundNotice={online.tableSoundNotice}
           soundCooldownUntil={online.soundCooldownUntil}
           onTableSound={online.sendTableSound}
+          onRefreshRoomCosmetics={online.refreshRoomCosmetics}
           voiceOn={online.voiceOn}
           voiceBusy={online.voiceBusy}
           voiceError={online.voiceError}

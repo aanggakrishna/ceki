@@ -9,6 +9,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type CSSProperties,
 } from "react";
 import {
   DndContext,
@@ -48,6 +49,8 @@ import { ShareSheet } from "./ShareSheet";
 import { SITE_URL, type ShareStatus } from "../lib/share";
 import { TakenCards } from "./TakenCards";
 import { Hand, reorderCards } from "./Hand";
+import { storeImageUrl } from "../lib/store";
+import { supabase } from "../lib/supabase";
 import {
   FlyingCard,
   handTargetRect,
@@ -96,6 +99,7 @@ interface Props {
   onPlayerReaction?: (emoji: string) => boolean;
   /** Soundboard (online tables). Offline play plays the sound locally. */
   tableSoundNotice?: TableSoundNotice | null;
+  onRefreshRoomCosmetics?: () => void;
   soundCooldownUntil?: number;
   onTableSound?: (code: string) => boolean | Promise<boolean>;
   voiceOn?: boolean;
@@ -322,6 +326,7 @@ export function GameTable({
   playerReaction: remotePlayerReaction = null,
   onPlayerReaction,
   tableSoundNotice = null,
+  onRefreshRoomCosmetics,
   soundCooldownUntil = 0,
   onTableSound,
   voiceOn = false,
@@ -336,6 +341,11 @@ export function GameTable({
 }: Props) {
   const [now, setNow] = useState(() => Date.now());
   const [actionMenuOpen, setActionMenuOpen] = useState(false);
+  const [roomSkinOpen, setRoomSkinOpen] = useState(false);
+  const [roomSkinKind, setRoomSkinKind] = useState<"card_back" | "table">("card_back");
+  const [roomSkinChoices, setRoomSkinChoices] = useState<Array<{ item_code: string; name: string; image_path: string | null }>>([]);
+  const [roomSkinBusy, setRoomSkinBusy] = useState(false);
+  const [roomSkinError, setRoomSkinError] = useState("");
   const [reactionMenuOpen, setReactionMenuOpen] = useState(false);
   const [localReaction, setLocalReaction] = useState<PlayerReaction | null>(null);
   const [activeReaction, setActiveReaction] = useState<PlayerReaction | null>(null);
@@ -344,6 +354,36 @@ export function GameTable({
   const lastReactionAt = useRef(0);
   const { actions: tableActions, emojis: reactionEmojis } = useSocialLists();
   const tableSounds = useTableSounds();
+  const sharedBack = storeImageUrl(publicState.roomCosmetics?.cardBack?.image);
+  const sharedTable = storeImageUrl(publicState.roomCosmetics?.table?.image);
+  const sharedSkinStyle = {
+    ...(sharedBack ? { "--room-card-back-image": `url("${sharedBack}")` } : {}),
+    ...(sharedTable ? { "--room-table-image": `url("${sharedTable}")` } : {}),
+  } as CSSProperties;
+  const controlsCardBack = publicState.roomCosmetics?.cardBack?.ownerId === playerId;
+  const controlsTableSkin = publicState.roomCosmetics?.table?.ownerId === playerId;
+  const canManageRoomSkin = !spectator && (controlsCardBack || controlsTableSkin);
+  const openRoomSkinPicker = async (kind: "card_back" | "table") => {
+    if (!supabase) { setRoomSkinError("Store belum tersedia."); setRoomSkinOpen(true); return; }
+    setRoomSkinKind(kind);
+    setRoomSkinError("");
+    setRoomSkinOpen(true);
+    const [products, categories] = await Promise.all([supabase.rpc("get_store_products"), supabase.rpc("get_store_categories")]);
+    if (products.error || categories.error) { setRoomSkinError("Koleksi belum bisa dimuat."); return; }
+    const kindByCategory = new Map(((categories.data ?? []) as Array<{ id: string; item_type: string }>).map((item) => [item.id, item.item_type]));
+    setRoomSkinChoices(((products.data ?? []) as Array<{ category_id: string; item_code: string; name: string; image_path: string | null; owned: boolean }>)
+      .filter((item) => kindByCategory.get(item.category_id) === kind && item.owned)
+      .map(({ item_code, name, image_path }) => ({ item_code, name, image_path })));
+  };
+  const equipRoomSkin = async (code: string | null) => {
+    if (!supabase) return;
+    setRoomSkinBusy(true);
+    const { error: equipError } = await supabase.rpc("set_my_cosmetic", { p_kind: roomSkinKind, p_code: code });
+    setRoomSkinBusy(false);
+    if (equipError) { setRoomSkinError(equipError.message); return; }
+    onRefreshRoomCosmetics?.();
+    setRoomSkinOpen(false);
+  };
   const soundRules = usePublicSettings();
   const [soundsMuted, setSoundsMuted] = useTableSoundMuted();
   const [soundMenuOpen, setSoundMenuOpen] = useState(false);
@@ -994,7 +1034,12 @@ export function GameTable({
         </div>
       </div>
     </aside>
-    <div className={`table-wrap ${spectator ? "is-spectator" : ""}`}>
+    <div className={`table-wrap ${spectator ? "is-spectator" : ""} ${sharedBack ? "has-room-card-skin" : ""} ${sharedTable ? "has-room-table-skin" : ""}`} style={sharedSkinStyle}>
+      {(publicState.roomCosmetics?.cardBack?.image || publicState.roomCosmetics?.table?.image) && <div className="room-skin-credit" aria-label={`Cover oleh ${publicState.roomCosmetics.cardBack?.ownerName ?? ""}; meja oleh ${publicState.roomCosmetics.table?.ownerName ?? ""}`}>
+        {publicState.roomCosmetics.cardBack?.image && <span>Cover oleh {publicState.roomCosmetics.cardBack.ownerName}</span>}
+        {publicState.roomCosmetics.cardBack?.image && publicState.roomCosmetics.table?.image && <i aria-hidden="true">·</i>}
+        {publicState.roomCosmetics.table?.image && <span>Meja oleh {publicState.roomCosmetics.table.ownerName}</span>}
+      </div>}
       {topBar}
       {dealing && <div className="deal-overlay">
         <div className="deal-ring">
@@ -1049,6 +1094,10 @@ export function GameTable({
           title={voiceError || (voiceOn ? "Matikan mikrofon" : "Aktifkan mikrofon dan bicara dengan pemain lain")}
           data-tooltip={voiceBusy ? "Meminta izin mikrofon…" : voiceError || (voiceOn ? "Mikrofon aktif · klik untuk mematikan" : "Aktifkan mikrofon untuk bicara")}>
           {voiceOn ? <MicrophoneIcon size={20} weight="fill" aria-hidden="true" /> : <MicrophoneSlashIcon size={20} aria-hidden="true" />}
+        </button>}
+        {canManageRoomSkin && <button type="button" className="secondary btn-compact room-skin-edit" onClick={() => void openRoomSkinPicker(controlsCardBack ? "card_back" : "table")}
+          title="Atur skin bersama" data-tooltip="Atur cover dan meja bersama">
+          <SparkleIcon size={18} aria-hidden="true" /><span>Skin</span>
         </button>}
         {!ended && !spectator && (paused
           ? pauseOwnerCanResume && <button type="button" className="primary btn-compact" onClick={onResume}>Lanjutkan · {Math.floor(pauseSeconds / 60)}:{String(pauseSeconds % 60).padStart(2, "0")}</button>
@@ -1430,6 +1479,29 @@ export function GameTable({
         </div>
       )}
     </div>
+    {roomSkinOpen && <div className="community-modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setRoomSkinOpen(false); }}>
+      <section className="community-player-modal room-skin-modal" role="dialog" aria-modal="true" aria-labelledby="room-skin-title">
+        <button type="button" className="community-modal-close" aria-label="Tutup" onClick={() => setRoomSkinOpen(false)}><XIcon size={20} /></button>
+        <span className="rd-label">KOSMETIK MEJA</span>
+        <h2 id="room-skin-title">Atur tampilan bersama</h2>
+        <p>Skin yang dipilih akan terlihat oleh semua pemain di meja.</p>
+        <div className="room-skin-tabs" role="tablist" aria-label="Jenis skin">
+          {controlsCardBack && <button type="button" role="tab" aria-selected={roomSkinKind === "card_back"} className={roomSkinKind === "card_back" ? "is-active" : ""} onClick={() => void openRoomSkinPicker("card_back")}>Cover kartu</button>}
+          {controlsTableSkin && <button type="button" role="tab" aria-selected={roomSkinKind === "table"} className={roomSkinKind === "table" ? "is-active" : ""} onClick={() => void openRoomSkinPicker("table")}>Meja</button>}
+        </div>
+        {roomSkinError && <p className="rd-notice" role="alert">{roomSkinError}</p>}
+        <div className="room-skin-options">
+          <button type="button" className="room-skin-option room-skin-default" disabled={roomSkinBusy} onClick={() => void equipRoomSkin(null)}>
+            <span aria-hidden="true">✦</span><strong>Default</strong><small>Kembali ke tampilan asli</small>
+          </button>
+          {roomSkinChoices.map((item) => <button type="button" key={item.item_code} className="room-skin-option" disabled={roomSkinBusy} onClick={() => void equipRoomSkin(item.item_code)}>
+            {storeImageUrl(item.image_path) ? <img src={storeImageUrl(item.image_path)!} alt="" /> : <span aria-hidden="true">✦</span>}
+            <strong>{item.name}</strong>
+          </button>)}
+          {!roomSkinError && roomSkinChoices.length === 0 && <p className="room-skin-empty">Belum ada skin dimiliki. Koleksi skin bisa dilihat di Store.</p>}
+        </div>
+      </section>
+    </div>}
     </>
   );
 }
