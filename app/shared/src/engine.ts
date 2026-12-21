@@ -607,6 +607,8 @@ export function toPublicState(state: FullGameState): PublicGameState {
     turnTimeoutSec: TURN_TIMEOUT_SEC,
     revealedHands,
     revealedMelds,
+    // The stock is drawn with pop(), so reverse it to list the next card first.
+    revealedStock: ended ? [...state.stock].reverse().map((c) => ({ ...c })) : null,
     winningCard: state.winningCard ? { ...state.winningCard } : null,
     takenFromDiscard: Object.fromEntries(Object.entries(state.takenFromDiscard ?? {}).map(([id, cards]) => [id, cards.map((c) => ({ ...c }))])),
   };

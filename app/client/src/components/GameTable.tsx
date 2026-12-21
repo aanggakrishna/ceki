@@ -39,6 +39,7 @@ import { CardView } from "./CardView";
 import { PlayerAvatar } from "./PlayerAvatar";
 import { RankBadge } from "./RankBadge";
 import { RankUpOverlay, shouldCelebrate } from "./RankUpOverlay";
+import { GamePlayerModal } from "./GamePlayerModal";
 import { usePublicSettings, type PublicSettings } from "../lib/publicSettings";
 import { ActionIcon, useSocialLists } from "../lib/tableActions";
 import { playTableSound, playVictoryFanfare, useTableSoundMuted, useTableSounds } from "../lib/tableSounds";
@@ -57,11 +58,13 @@ import {
 import type { VisibleAction } from "../hooks/useOfflineGame";
 import type { RematchInvite } from "../hooks/useOnlineGame";
 import type { ReactNode } from "react";
-import { CrownIcon, MicrophoneIcon, MicrophoneSlashIcon, RobotIcon, SmileyIcon, SparkleIcon, SpeakerHighIcon, SpeakerSlashIcon, XIcon } from "@phosphor-icons/react";
+import { CaretDownIcon, CrownIcon, MicrophoneIcon, MicrophoneSlashIcon, RobotIcon, SmileyIcon, SparkleIcon, SpeakerHighIcon, SpeakerSlashIcon, XIcon } from "@phosphor-icons/react";
 
 const DISCARD_ZONE = "discard-zone";
 const ARENA_DISCARD_ZONE = "arena-discard-zone";
 const FLY_MS = 380;
+/** How long the "nyaga · kartu cocok" reveal stays before the result. */
+const WIN_REVEAL_MS = 3000;
 
 type SeatSlot = "left" | "top" | "top-left" | "top-right" | "right";
 
@@ -239,6 +242,7 @@ function OpponentSeat({
   discard,
   taken,
   seatRef,
+  onOpenPlayer,
 }: {
   player: PublicPlayer;
   active: boolean;
@@ -247,6 +251,7 @@ function OpponentSeat({
   discard: React.ReactNode;
   taken: CardInstance[];
   seatRef: (el: HTMLDivElement | null) => void;
+  onOpenPlayer: (id: string) => void;
 }) {
   const showFaceUp = revealed != null && revealed.length > 0;
   const cards = showFaceUp
@@ -260,7 +265,8 @@ function OpponentSeat({
     >
       {discard}
       <div className="seat-details">
-      <div className="name player-name-with-avatar">
+      <button type="button" className="name player-name-with-avatar seat-player-button" onClick={() => onOpenPlayer(player.id)}
+        aria-label={`Lihat detail ${player.name}`} data-tooltip="Detail pemain">
         <span className="reaction-avatar-origin" data-reaction-avatar={player.id}>
           <PlayerAvatar name={player.name} {...seatAvatar(player)} className="table-seat-avatar" />
         </span>
@@ -268,7 +274,7 @@ function OpponentSeat({
         {player.kind === "bot" && <RobotIcon size={16} weight="duotone" aria-label="Bot" />}
         {isWinner && <CrownIcon size={16} weight="fill" aria-label="Pemenang" />}
         <RankBadge rp={player.rankRp} compact />
-      </div>
+      </button>
       <div className="meta">
         {player.handCount} kartu
         {showFaceUp ? " · terbuka" : ""}
@@ -495,9 +501,13 @@ export function GameTable({
   function discardTarget(id: string) {
     return rectOf(piles.current.get(id) ?? null);
   }
-  const [winRevealUntil, setWinRevealUntil] = useState<number | null>(null);
+  /** Deadline of the nyaga reveal, tied to the win it belongs to so re-renders cannot restart it. */
+  const [winReveal, setWinReveal] = useState<{ key: string; until: number } | null>(null);
   const [winRevealNow, setWinRevealNow] = useState(() => Date.now());
   const [completedWinReveal, setCompletedWinReveal] = useState<string | null>(null);
+  const [detailPlayerId, setDetailPlayerId] = useState<string | null>(null);
+  const detailPlayer = detailPlayerId ? publicState.players.find((p) => p.id === detailPlayerId) ?? null : null;
+  const closePlayerDetail = useCallback(() => setDetailPlayerId(null), []);
   const victorySoundPlayed = useRef<string | null>(null);
   const [rematchPending, setRematchPending] = useState(false);
   const prevPublic = useRef<PublicGameState | null>(null);
@@ -637,39 +647,39 @@ export function GameTable({
   const winRevealKey = winner && publicState.winningCard
     ? String(publicState.dealStartedAt ?? "") + ":" + winner.id + ":" + publicState.winningCard.instanceId
     : null;
-  const showingWinReveal = nyagaObservedWin && winRevealKey !== completedWinReveal;
+  // The reveal ends at a fixed deadline that is checked on every render, so a
+  // throttled timer, an extra sync or a restarted effect cannot leave the
+  // button-less overlay on screen. Players can also skip it.
+  const revealUntil = winReveal && winReveal.key === winRevealKey ? winReveal.until : null;
+  const showingWinReveal = nyagaObservedWin && winRevealKey != null && winRevealKey !== completedWinReveal
+    && (revealUntil == null || winRevealNow < revealUntil);
   useEffect(() => {
-    if (!nyagaObservedWin) {
-      setWinRevealUntil(null);
-      return;
-    }
-    const until = Date.now() + 3000;
-    setWinRevealUntil(until);
+    if (!nyagaObservedWin || !winRevealKey) return;
+    setWinReveal((prev) => prev?.key === winRevealKey ? prev : { key: winRevealKey, until: Date.now() + WIN_REVEAL_MS });
+  }, [nyagaObservedWin, winRevealKey]);
+  useEffect(() => {
+    if (!showingWinReveal) return;
     setWinRevealNow(Date.now());
-    const tick = window.setInterval(() => setWinRevealNow(Date.now()), 100);
-    const revealKey = winner && publicState.winningCard
-      ? String(publicState.dealStartedAt ?? "") + ":" + winner.id + ":" + publicState.winningCard.instanceId
-      : null;
-    const finish = window.setTimeout(() => {
-      setWinRevealUntil(null);
-      if (revealKey) setCompletedWinReveal(revealKey);
-    }, 3000);
+    const tick = window.setInterval(() => setWinRevealNow(Date.now()), 200);
+    const wake = () => setWinRevealNow(Date.now());
+    document.addEventListener("visibilitychange", wake);
     return () => {
       window.clearInterval(tick);
-      window.clearTimeout(finish);
+      document.removeEventListener("visibilitychange", wake);
     };
-  }, [nyagaObservedWin, publicState.winnerId, publicState.winningCard?.instanceId]);
+  }, [showingWinReveal]);
+  const skipWinReveal = () => { if (winRevealKey) setCompletedWinReveal(winRevealKey); };
 
   useEffect(() => {
     if (!ended || !winner || !winRevealKey) return;
-    const delay = nyagaObservedWin && winRevealKey !== completedWinReveal ? 3000 : 0;
+    const delay = showingWinReveal ? Math.max(0, (revealUntil ?? Date.now() + WIN_REVEAL_MS) - Date.now()) : 0;
     const timer = window.setTimeout(() => {
       if (victorySoundPlayed.current === winRevealKey) return;
       victorySoundPlayed.current = winRevealKey;
       playVictoryFanfare(soundRules.sound_volume_percent, playVictorySound);
     }, delay);
     return () => window.clearTimeout(timer);
-  }, [ended, winner?.id, winRevealKey, nyagaObservedWin, completedWinReveal]);
+  }, [ended, winner?.id, winRevealKey, showingWinReveal]);
 
   const playFly = useCallback((payload: Omit<FlyPayload, "id">) => {
     const id = `fly-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
@@ -911,6 +921,7 @@ export function GameTable({
           discard={playerPile(player.id)}
           taken={publicState.takenFromDiscard?.[player.id] ?? []}
           revealed={revealed}
+          onOpenPlayer={setDetailPlayerId}
           seatRef={(el) => {
             if (el) seatRefs.current.set(player.id, el);
             else seatRefs.current.delete(player.id);
@@ -1198,6 +1209,7 @@ export function GameTable({
               if (selectedId) discardCard(selectedId);
             }}
             blockedIds={blockedDiscardIds}
+            onOpenPlayer={me ? () => setDetailPlayerId(me.id) : undefined}
           />
         )}
 
@@ -1216,7 +1228,8 @@ export function GameTable({
             <CardView card={publicState.winningCard!} className="win-reveal-art" />
             <strong className="win-reveal-card-name">{baliName(publicState.winningCard!.cardId)}</strong>
             <p>{current?.name} mengambil kartu ini dari deck. Mecari atau nyaga langsung menang.</p>
-            <span className="win-reveal-countdown">Hasil dalam {winRevealUntil == null ? 3 : Math.max(1, Math.ceil((winRevealUntil - winRevealNow) / 1000))}…</span>
+            <span className="win-reveal-countdown">Hasil dalam {revealUntil == null ? 3 : Math.max(1, Math.ceil((revealUntil - winRevealNow) / 1000))}…</span>
+            <button type="button" className="win-reveal-skip" onClick={skipWinReveal}>Lihat hasil</button>
           </div>
         </div>
       ) : (
@@ -1246,7 +1259,10 @@ export function GameTable({
               </div>
             </header>
             {winner && <div className="winner-identity-card">
-              <PlayerAvatar name={winner.name} {...seatAvatar(winner)} className="winner-identity-avatar" />
+              <button type="button" className="seat-player-button winner-identity-open" onClick={() => setDetailPlayerId(winner.id)}
+                aria-label={`Lihat detail ${winner.name}`} data-tooltip="Detail pemain">
+                <PlayerAvatar name={winner.name} {...seatAvatar(winner)} className="winner-identity-avatar" />
+              </button>
               <div><span>{winner.id === playerId && !spectator ? "KAMU MENANG" : "PEMENANG MEJA"}</span><strong className="name-with-rank"><span className="name-text">{winner.name}</span><RankBadge rp={winner.rankRp} compact /></strong><small>{publicState.result} · {publicState.result === "Ngandang" ? 2 : 1} poin</small></div>
               <CrownIcon className="winner-crown" size={30} weight="fill" aria-hidden="true" />
             </div>}
@@ -1277,8 +1293,8 @@ export function GameTable({
               </div>
             )}
 
-            <div className="reveal-all">
-              <h3>Kartu per group</h3>
+            <details className="reveal-all win-collapse">
+              <summary><span>Kartu pemain</span><small>{publicState.players.length} pemain</small><CaretDownIcon size={16} weight="bold" aria-hidden="true" /></summary>
               {publicState.players.map((p) => {
                 const melds = publicState.revealedMelds?.[p.id] ?? null;
                 const cards = publicState.revealedHands?.[p.id] ?? [];
@@ -1289,14 +1305,15 @@ export function GameTable({
                     className={`reveal-row ${isWinner ? "is-winner" : ""}`}
                   >
                     <div className="reveal-row-head">
-                      <strong className="player-name-with-avatar">
+                      <button type="button" className="player-name-with-avatar seat-player-button reveal-row-name" onClick={() => setDetailPlayerId(p.id)}
+                        aria-label={`Lihat detail ${p.name}`} data-tooltip="Detail pemain">
                         <PlayerAvatar name={p.name} {...seatAvatar(p)} className="lobby-player-avatar" />
                         {p.name}
                         {p.id === playerId && !spectator ? " (Anda)" : ""}
                         {p.kind === "bot" && <RobotIcon size={15} weight="duotone" aria-label="Bot" />}
                         {isWinner && <CrownIcon size={15} weight="fill" aria-label="Pemenang" />}
                         <RankBadge rp={p.rankRp} compact />
-                      </strong>
+                      </button>
                       <span className="hint">
                         {melds
                           ? `${melds.length} group`
@@ -1335,7 +1352,19 @@ export function GameTable({
                   </div>
                 );
               })}
-            </div>
+            </details>
+
+            {publicState.revealedStock && <details className="reveal-all win-collapse">
+              <summary><span>Sisa kartu belum diambil</span><small>{publicState.revealedStock.length} kartu</small><CaretDownIcon size={16} weight="bold" aria-hidden="true" /></summary>
+              <div className="reveal-row">
+                {publicState.revealedStock.length > 0 ? <>
+                  <p className="hint stock-left-hint">Urut dari kartu yang akan dibuka berikutnya.</p>
+                  <div className="reveal-row-cards">
+                    {publicState.revealedStock.map((c) => <CardView key={c.instanceId} card={c} className="mini reveal" />)}
+                  </div>
+                </> : <span className="hint">Kocokan sudah habis.</span>}
+              </div>
+            </details>}
 
             <div className="row win-modal-actions" style={{ justifyContent: "center", marginTop: 12 }}>
               {spectator
@@ -1347,6 +1376,8 @@ export function GameTable({
         </div>
       ))}
       {ended && rankUp && !showingWinReveal && <RankUpOverlay result={rankUp} onClose={() => setRankUp(null)} />}
+      {detailPlayer && <GamePlayerModal player={detailPlayer} isSelf={!spectator && detailPlayer.id === playerId}
+        isWinner={ended && detailPlayer.id === publicState.winnerId} onClose={closePlayerDetail} />}
       {ended && shareOpen && <ShareSheet title="Bagikan hasil pertandingan" status={resultShare} onClose={() => setShareOpen(false)} />}
       {ended && !spectator && rematchInvite && (
         <div className="rematch-invite-overlay" role="dialog" aria-modal="true" aria-labelledby="rematch-invite-title">
