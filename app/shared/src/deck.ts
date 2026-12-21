@@ -105,12 +105,27 @@ export function getCardDef(cardId: string): CardDef {
   return def;
 }
 
-export function cardImagePath(cardId: string): string {
+/**
+ * Card images are cached for a year (server and Cloudflare send `immutable`),
+ * so a redesigned image needs a new URL. Bump the number here when you replace
+ * a card file; keys are image paths, not card ids.
+ */
+const CARD_ART_REVISION: Record<string, number> = {
+  "/cards/honor/old_thousand.jpg": 2, // Kobar with Ceki Bali branding
+};
+
+function cardArtFile(cardId: string): string {
   if (cardId === "ban_1") return "/cards/honor/white_flower.jpg";
   if (cardId === "white_flower") return "/cards/suit/ban/ban_1.jpg";
   const def = getCardDef(cardId);
   if (def.suit === "honor") return `/cards/honor/${cardId}.jpg`;
   return `/cards/suit/${def.suit}/${cardId}.jpg`;
+}
+
+export function cardImagePath(cardId: string): string {
+  const file = cardArtFile(cardId);
+  const revision = CARD_ART_REVISION[file];
+  return revision ? `${file}?v=${revision}` : file;
 }
 
 /** 30 unique × 4 copies = 120 cards */
