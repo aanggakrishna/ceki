@@ -25,6 +25,7 @@ export const DEFAULT_TABLE_SOUNDS: TableSoundDef[] = [
   { code: "berisik", name: "berisik", sound_path: "/sounds/berisik.m4a", emoji: null },
   { code: "akh", name: "akh", sound_path: "/sounds/akh.m4a", emoji: null },
   { code: "ahanime", name: "ah anime", sound_path: "/sounds/ahanime.m4a", emoji: null },
+  { code: "hihuu", name: "Hihuu", sound_path: "/sounds/hihuu.mp3", emoji: "😱" },
 ];
 
 export const DEFAULT_REACTION_EMOJIS = ["😀", "😂", "😍", "😮", "👏", "🔥", "😭", "😎"];

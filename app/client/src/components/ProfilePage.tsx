@@ -15,6 +15,7 @@ import { AVATAR_CHANGED_EVENT } from "../hooks/useMyAvatar";
 import { ShareSheet } from "./ShareSheet";
 import { SITE_URL, logoFile, nativeShare, type ShareStatus } from "../lib/share";
 import { seasonName } from "../lib/season";
+import { publishWalletBalance } from "../lib/walletBalance";
 import { CaretRightIcon, CheckIcon, ClockCounterClockwiseIcon, CoinsIcon, CopyIcon, DiceFiveIcon, EqualsIcon, FireIcon, GearSixIcon, GiftIcon, LockSimpleIcon, MapPinIcon, MedalIcon, ShareNetworkIcon, SignOutIcon, TrophyIcon, UserIcon, XIcon } from "@phosphor-icons/react";
 
 type GameOutcome = "Ngandang" | "Ngambah" | "Kalah" | "Nyapih";
@@ -42,7 +43,7 @@ const PROFILE_TABS: { id: Exclude<ProfileTab, "settings">; label: string; Icon: 
   { id: "badges", label: "Lencana", Icon: MedalIcon },
 ];
 
-export function ProfilePage({ onClose, onNameChange }: { onClose: () => void; onNameChange: (name: string) => void }) {
+export function ProfilePage({ onClose, onNameChange, initialTab = "history" }: { onClose: () => void; onNameChange: (name: string) => void; initialTab?: ProfileTab }) {
   const [user, setUser] = useState<User | null>(null);
   const [playerCode, setPlayerCode] = useState<string | null>(null);
   const [playerName, setPlayerName] = useState(() => getBrowserValue("ceki-name") || "Pemain");
@@ -70,7 +71,7 @@ export function ProfilePage({ onClose, onNameChange }: { onClose: () => void; on
   const [locationRegion, setLocationRegion] = useState("");
   const [locationShared, setLocationShared] = useState(false);
   const [locationSaving, setLocationSaving] = useState(false);
-  const [activeTab, setActiveTab] = useState<ProfileTab>("history");
+  const [activeTab, setActiveTab] = useState<ProfileTab>(initialTab);
   const [shareOpen, setShareOpen] = useState(false);
   const shareStatus = useMemo<ShareStatus>(() => {
     const url = new URL(SITE_URL);
@@ -178,7 +179,9 @@ export function ProfilePage({ onClose, onNameChange }: { onClose: () => void; on
       if (!challengeData.error) setChallenges((challengeData.data ?? []) as DailyChallenge[]);
       else if (challengeData.error.code === "PGRST202" || challengeData.error.code === "42883") setProfileNotice("Tantangan dan lokasi sekitar tersedia setelah migrasi 0006_notifications_location_challenges.sql diterapkan.");
       if (!rewardData.error && rewardData.data?.[0]) {
-        setDailyRewards(toDailyRewards(rewardData.data[0] as DailyRewards));
+        const rewards = toDailyRewards(rewardData.data[0] as DailyRewards);
+        setDailyRewards(rewards);
+        publishWalletBalance(rewards.points);
       } else if (rewardData.error && (rewardData.error.code === "PGRST202" || rewardData.error.code === "42883")) {
         setProfileNotice("Poin harian belum aktif. Terapkan migrasi 0005_rewards_and_avatars.sql di Supabase.");
       }
@@ -271,7 +274,11 @@ export function ProfilePage({ onClose, onNameChange }: { onClose: () => void; on
     if (claimError) { setProfileNotice(claimError.message); return; }
     const result = data?.[0];
     const { data: latest } = await supabase.rpc("get_my_daily_rewards");
-    if (latest?.[0]) setDailyRewards(toDailyRewards(latest[0] as DailyRewards));
+    if (latest?.[0]) {
+      const rewards = toDailyRewards(latest[0] as DailyRewards);
+      setDailyRewards(rewards);
+      publishWalletBalance(rewards.points);
+    }
     setProfileNotice(result?.claimed ? `Check-in berhasil. +${result.points_awarded} koin, streak ${result.current_streak} hari.` : "Koin hari ini sudah diambil.");
   };
 
@@ -311,7 +318,11 @@ export function ProfilePage({ onClose, onNameChange }: { onClose: () => void; on
     setChallenges((fresh ?? []) as DailyChallenge[]);
     if (data?.[0]?.claimed) {
       const { data: rewards } = await supabase.rpc("get_my_daily_rewards");
-      if (rewards?.[0]) setDailyRewards((current) => ({ ...current, points: Number(rewards[0].points) }));
+      if (rewards?.[0]) {
+        const points = Number(rewards[0].points);
+        setDailyRewards((current) => ({ ...current, points }));
+        publishWalletBalance(points);
+      }
       setProfileNotice(`Tantangan selesai. +${data[0].points_awarded} koin!`);
     } else setProfileNotice("Hadiah tantangan sudah diambil.");
   };
@@ -447,7 +458,7 @@ export function ProfilePage({ onClose, onNameChange }: { onClose: () => void; on
           <div className="rd-reward-points"><strong>{dailyRewards.points.toLocaleString("id-ID")}</strong><span>koin</span></div>
         </div>
         <p className="rd-hint">Login setiap hari untuk menerima koin. Bonus streak bertambah setiap 3 hari, lebih besar setiap 7 hari. Rekor streak {dailyRewards.best_streak} hari.</p>
-        <p className="rd-hint">Koin tidak hangus dan nanti bisa dipakai di toko. Peringkat 3 Bulanan ditentukan oleh Poin Rank dari pertandingan online, lihat tab Musim.</p>
+        <p className="rd-hint">Koin check-in, tantangan, berbagi hasil, dan hadiah RP masuk ke saldo Store yang sama. Setiap RP positif dari pertandingan online memberi jumlah Koin yang sama. Koin tidak hangus, sedangkan RP hanya untuk rank musim ini.</p>
         <button type="button" className="rd-btn rd-btn-primary rd-btn-block" onClick={() => void claimDaily()} disabled={claimingDaily || dailyRewards.claimed_today || loading || isGuest}>
           <GiftIcon size={18} aria-hidden="true" />{claimingDaily ? "Mengambil koin…" : dailyRewards.claimed_today ? "Hadiah hari ini sudah masuk" : `Ambil hadiah +${publicSettings.checkin_base} koin`}
         </button>

@@ -2450,6 +2450,8 @@ button:focus-visible, input:focus-visible, select:focus-visible, .hand-card-wrap
 .account-google-button { display:flex; align-items:center; justify-content:center; gap:10px; min-height:46px; color:#1b241f; background:#fff; box-shadow:0 2px 0 rgba(0,0,0,.16); }
 .account-google-button:hover:not(:disabled) { background:#f1f4f2; }
 .account-google-button:disabled { opacity:.68; cursor:wait; }
+.account-email-form { display:grid; gap:11px; }
+.account-email-form .primary { min-height:44px; }
 .account-access-divider { display:flex; align-items:center; gap:12px; color:var(--muted); font-size:.72rem; }
 .account-access-divider::before,.account-access-divider::after { content:""; flex:1; height:1px; background:rgba(255,255,255,.14); }
 .account-access-notice { padding:10px 12px!important; border-radius:8px; background:rgba(232,195,106,.1); }

@@ -81,6 +81,7 @@ interface Props {
   onDiscard: (instanceId?: string) => void | Promise<void>;
   onLeave: () => void;
   onPlayAgain: () => void | Promise<unknown>;
+  onClaimSharePoints?: (gameId: string) => Promise<{ claimed: boolean; pointsAwarded: number; dailyClaims: number; dailyLimit: number; reason?: string }>;
   rematchInvite?: RematchInvite | null;
   /** This player's Poin Rank change after an online game. */
   rankResult?: RankMatchResult | null;
@@ -308,6 +309,7 @@ export function GameTable({
   onDiscard,
   onLeave,
   onPlayAgain,
+  onClaimSharePoints,
   rematchInvite,
   rankResult = null,
   onAcceptRematch,
@@ -651,6 +653,7 @@ export function GameTable({
       headline: !winner ? "Nyapih, seri!" : iWon ? `Menang ${result}!` : `${winner.name} menang ${result}`,
       facts: [`${publicState.players.length} pemain`, ...(winner ? [`${result === "Ngandang" ? 2 : 1} poin`] : []), ...(publicState.roomCode ? [`Meja ${publicState.roomCode}`] : ["Latihan"])],
       game: winner && orderedMelds.length ? {
+        gameId: `${publicState.roomCode ?? "offline"}:${publicState.dealStartedAt ?? publicState.readyAt ?? "unknown"}`,
         winnerName: winner.name,
         result,
         rankRp: winner.rankRp ?? null,
@@ -1411,7 +1414,7 @@ export function GameTable({
       {ended && rankUp && !showingWinReveal && <RankUpOverlay result={rankUp} onClose={() => setRankUp(null)} />}
       {detailPlayer && <GamePlayerModal player={detailPlayer} isSelf={!spectator && detailPlayer.id === playerId}
         isWinner={ended && detailPlayer.id === publicState.winnerId} onClose={closePlayerDetail} />}
-      {ended && shareOpen && <ShareSheet title="Bagikan hasil pertandingan" status={resultShare} onClose={() => setShareOpen(false)} />}
+      {ended && shareOpen && <ShareSheet title="Bagikan hasil pertandingan" status={resultShare} onClose={() => setShareOpen(false)} onClaimSharePoints={onClaimSharePoints} />}
       {ended && !spectator && rematchInvite && (
         <div className="rematch-invite-overlay" role="dialog" aria-modal="true" aria-labelledby="rematch-invite-title">
           <div className="rematch-invite-card">

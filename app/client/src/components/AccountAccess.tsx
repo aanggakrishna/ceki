@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { User } from "@supabase/supabase-js";
-import { supabase } from "../lib/supabase";
+import { devEmailAuth, supabase } from "../lib/supabase";
 import { getBrowserValue, removeBrowserValue, setBrowserValue } from "../lib/browserStorage";
 import { GoogleLogoIcon, XIcon } from "@phosphor-icons/react";
 
@@ -9,6 +9,10 @@ export function AccountAccess({ onOpenProfile, openRequest = 0, hideTrigger = fa
   const [user, setUser] = useState<User | null>(null);
   const [open, setOpen] = useState(false);
   const [socialBusy, setSocialBusy] = useState(false);
+  const [emailBusy, setEmailBusy] = useState(false);
+  const [emailMode, setEmailMode] = useState<"signup" | "signin">("signup");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
   const onOpenProfileRef = useRef(onOpenProfile);
 
@@ -61,6 +65,29 @@ export function AccountAccess({ onOpenProfile, openRequest = 0, hideTrigger = fa
     }
   };
 
+  const submitEmailAuth = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!client || !devEmailAuth) return;
+    setEmailBusy(true);
+    setNotice(null);
+    try {
+      const result = emailMode === "signup"
+        ? await client.auth.signUp({ email: email.trim(), password })
+        : await client.auth.signInWithPassword({ email: email.trim(), password });
+      if (result.error) throw result.error;
+      if (emailMode === "signup" && !result.data.session) {
+        setNotice("Akun dibuat. Cek email untuk konfirmasi, lalu masuk dengan email dan kata sandi ini.");
+      } else {
+        setOpen(false);
+        setPassword("");
+      }
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Autentikasi email gagal.");
+    } finally {
+      setEmailBusy(false);
+    }
+  };
+
   return (
     <div className="account-access">
       {!hideTrigger && <button type="button" className="secondary account-access-trigger" onClick={() => {
@@ -81,12 +108,23 @@ export function AccountAccess({ onOpenProfile, openRequest = 0, hideTrigger = fa
               </div>
               <button type="button" className="account-access-close" onClick={() => setOpen(false)} aria-label="Tutup" title="Tutup" data-tooltip="Tutup"><XIcon size={20} aria-hidden="true" /></button>
             </header>
-            <p>Main online, Ceki Kilat, dan komunitas perlu akun. Belum punya akun? Akun dibuat otomatis saat pertama kali masuk dengan Google.</p>
+            <p>Main online, Ceki Kilat, dan komunitas perlu akun. Akun Google dibuat otomatis saat pertama kali masuk.</p>
             <button type="button" className="account-google-button" disabled={socialBusy}
               onClick={() => void signInWithGoogle()}>
               <GoogleLogoIcon size={20} weight="bold" aria-hidden="true" />
               {socialBusy ? "Menghubungkan ke Google…" : "Lanjutkan dengan Google"}
             </button>
+            {devEmailAuth && <>
+              <div className="account-access-divider"><span>{emailMode === "signup" ? "atau buat akun lokal dengan email" : "atau masuk dengan email"}</span></div>
+              <form className="account-email-form" onSubmit={(event) => void submitEmailAuth(event)}>
+                <label>Email<input type="email" autoComplete="email" required value={email} onChange={(event) => setEmail(event.target.value)} /></label>
+                <label>Kata sandi<input type="password" autoComplete={emailMode === "signup" ? "new-password" : "current-password"} minLength={6} required value={password} onChange={(event) => setPassword(event.target.value)} /></label>
+                <button type="submit" className="primary" disabled={emailBusy}>{emailBusy ? "Memproses…" : emailMode === "signup" ? "Daftar dengan email" : "Masuk dengan email"}</button>
+                <button type="button" className="account-access-switch" onClick={() => { setEmailMode(emailMode === "signup" ? "signin" : "signup"); setNotice(null); }}>
+                  {emailMode === "signup" ? "Sudah punya akun? Masuk" : "Belum punya akun? Daftar"}
+                </button>
+              </form>
+            </>}
             <div className="account-access-divider"><span>tanpa akun, kamu tetap bisa latihan lawan bot</span></div>
             {notice && <p className="account-access-notice" role="status">{notice}</p>}
           </section>

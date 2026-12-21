@@ -6,6 +6,7 @@ declare global {
     __CEKI_RUNTIME_CONFIG__?: {
       supabaseUrl?: string;
       supabasePublishableKey?: string;
+      devEmailAuth?: boolean;
       firebase?: {
         apiKey: string;
         authDomain?: string;
@@ -23,6 +24,8 @@ const url = runtimeConfig?.supabaseUrl?.trim() || import.meta.env.VITE_SUPABASE_
 const publishableKey = runtimeConfig?.supabasePublishableKey?.trim()
   || import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY?.trim()
   || import.meta.env.VITE_SUPABASE_ANON_KEY?.trim();
+
+export const devEmailAuth = runtimeConfig?.devEmailAuth === true;
 
 export const supabase = url && publishableKey
   ? createClient(url, publishableKey, {

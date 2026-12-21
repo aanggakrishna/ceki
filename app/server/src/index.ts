@@ -604,7 +604,10 @@ app.get("/api/runtime-config", (_req, res) => {
     || process.env.VITE_SUPABASE_ANON_KEY?.trim()
     || "";
   res.setHeader("Cache-Control", "no-store");
-  res.json({ supabaseUrl, supabasePublishableKey, firebase: firebaseWebConfig() });
+  // Email/password is intentionally opt-in for local QA. Keep it disabled on
+  // deployed environments unless explicitly configured by the operator.
+  const devEmailAuth = process.env.CEKI_DEV_EMAIL_AUTH?.trim().toLowerCase() === "true";
+  res.json({ supabaseUrl, supabasePublishableKey, devEmailAuth, firebase: firebaseWebConfig() });
 });
 function escapeHtml(value: string): string {
   return value.replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]!);

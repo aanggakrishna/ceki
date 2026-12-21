@@ -13,20 +13,22 @@ import { StorePage } from "./components/StorePage";
 import { RankUpOverlay } from "./components/RankUpOverlay";
 import { useApplyCosmetics } from "./lib/store";
 import type { RankMatchResult } from "@ceki/shared";
-import { ArrowClockwiseIcon, ArrowLeftIcon, ArrowRightIcon, BellIcon, BookOpenTextIcon, CaretRightIcon, StorefrontIcon, ClipboardTextIcon, ClubIcon, FilmStripIcon, SignOutIcon, GlobeIcon, HouseIcon, LightningIcon, LockSimpleIcon, MagnifyingGlassIcon, RobotIcon, ShareNetworkIcon, SignInIcon, SlidersHorizontalIcon, SparkleIcon, TextboxIcon, UserIcon, UserPlusIcon, UsersIcon, UsersThreeIcon, XIcon, CopyIcon } from "@phosphor-icons/react";
+import { ArrowClockwiseIcon, ArrowLeftIcon, ArrowRightIcon, BellIcon, BookOpenTextIcon, CaretRightIcon, CoinsIcon, StorefrontIcon, ClipboardTextIcon, ClubIcon, FilmStripIcon, SignOutIcon, GlobeIcon, HouseIcon, LightningIcon, LockSimpleIcon, MagnifyingGlassIcon, RobotIcon, ShareNetworkIcon, SignInIcon, SlidersHorizontalIcon, SparkleIcon, TextboxIcon, TreasureChestIcon, UserIcon, UserPlusIcon, UsersIcon, UsersThreeIcon, XIcon, CopyIcon } from "@phosphor-icons/react";
 import { supabase } from "./lib/supabase";
 import type { GameInviteRow } from "./components/CommunityPage";
 import { AdSpace } from "./components/AdSpace";
 import { CardView } from "./components/CardView";
-import { CekiFlower, RdBackdrop, RdHeader, TempleScene } from "./components/redesign/Decor";
+import { RdBackdrop, RdHeader, TempleScene } from "./components/redesign/Decor";
 import { SplashIntro } from "./components/SplashIntro";
 import { getBrowserValue, setBrowserValue } from "./lib/browserStorage";
 import { useOfflineGame } from "./hooks/useOfflineGame";
 import { useOnlineGame, type FriendGameInvite } from "./hooks/useOnlineGame";
-import { useMyAvatar } from "./hooks/useMyAvatar";
+import { AVATAR_CHANGED_EVENT, useMyAvatar } from "./hooks/useMyAvatar";
 import { seatAvatar } from "./lib/avatars";
 import { onServiceWorkerMessage, syncPushToken } from "./lib/push";
 import { preloadShareAssets } from "./lib/share";
+import { WALLET_BALANCE_CHANGED, publishWalletBalance } from "./lib/walletBalance";
+import { rankOf } from "@ceki/shared";
 import {
   buildRoomShareUrl,
   getRoomCodeFromUrl,
@@ -99,6 +101,7 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
     const savedScreen = getBrowserValue("ceki-last-screen", "session");
     return getProfileCodeFromUrl() ? "shared-profile" : isScreen(savedScreen) ? savedScreen : "home";
   });
+  const [profileInitialTab, setProfileInitialTab] = useState<"history" | "rewards">("history");
   const [profileSetupOpen, setProfileSetupOpen] = useState(false);
   const setScreen = useCallback((next: Screen) => {
     setScreenState(next);
@@ -111,6 +114,33 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
     }
   }, []);
   const [unreadNotifications, setUnreadNotifications] = useState(0);
+  const [walletCoins, setWalletCoins] = useState(0);
+  const [dailyChest, setDailyChest] = useState<{ userId: string; streak: number; claimed: boolean } | null>(null);
+  const [dailyChestOpen, setDailyChestOpen] = useState(false);
+  const [dailyChestBusy, setDailyChestBusy] = useState(false);
+  const [dailyChestAward, setDailyChestAward] = useState<number | null>(null);
+  const [dailyChestError, setDailyChestError] = useState<string | null>(null);
+  const [pendingDailyTasks, setPendingDailyTasks] = useState(0);
+  const [rankProgressOpen, setRankProgressOpen] = useState(false);
+  const [rankProgress, setRankProgress] = useState<{ season_name: string; rp: number; peak_rp: number; matches: number; wins: number; losses: number; draws: number } | null>(null);
+  const [rankProgressLoading, setRankProgressLoading] = useState(false);
+  const openRankProgress = useCallback(async () => {
+    setRankProgressOpen(true);
+    setRankProgressLoading(true);
+    try {
+      const { data, error } = await supabase?.rpc("get_my_rank") ?? { data: null, error: null };
+      if (!error) {
+        const row = (data as Array<{ season_name: string; rp: number; peak_rp: number; matches: number; wins: number; losses: number; draws: number }> | null)?.[0];
+        setRankProgress(row ? { ...row, rp: Number(row.rp), peak_rp: Number(row.peak_rp), matches: Number(row.matches), wins: Number(row.wins), losses: Number(row.losses), draws: Number(row.draws) } : null);
+      } else setRankProgress(null);
+    } catch { setRankProgress(null); }
+    finally { setRankProgressLoading(false); }
+  }, []);
+  useEffect(() => {
+    const onWalletBalanceChanged = (event: Event) => setWalletCoins(Number((event as CustomEvent<number>).detail) || 0);
+    window.addEventListener(WALLET_BALANCE_CHANGED, onWalletBalanceChanged);
+    return () => window.removeEventListener(WALLET_BALANCE_CHANGED, onWalletBalanceChanged);
+  }, []);
   const myAvatar = useMyAvatar();
   const [publicTab, setPublicTab] = useState<"rooms" | "replays">("rooms");
   const [replayId, setReplayId] = useState<string | null>(null);
@@ -158,27 +188,88 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
   useEffect(() => {
     const client = supabase;
     if (!client) return;
-    const claimForUser = async (userId: string | undefined, anonymous: boolean | undefined) => {
-      if (!userId) return;
+    const loadForUser = async (userId: string | undefined, anonymous: boolean | undefined) => {
+      if (!userId) { setWalletCoins(0); setDailyChest(null); return; }
       if (!anonymous) {
         void syncPushToken();
-        const { data, error } = await client.rpc("claim_daily_checkin");
-        const reward = data?.[0];
-        if (!error && reward?.claimed) {
-          setBrowserValue("ceki-daily-reward-notice", `Hadiah login harian +${reward.points_awarded} koin · streak ${reward.current_streak} hari.`);
-        }
+        const { data: rewards } = await client.rpc("get_my_daily_rewards");
+        const row = rewards?.[0];
+        setWalletCoins(Number(row?.points ?? 0));
+        setDailyChest({ userId, streak: Number(row?.current_streak ?? 0), claimed: Boolean(row?.claimed_today) });
+      } else {
+        setWalletCoins(0);
+        setDailyChest(null);
       }
       const { data: notifications } = await client.rpc("get_my_notifications");
       setUnreadNotifications(Number(notifications?.[0]?.unread_count ?? 0));
     };
     const { data: { subscription } } = client.auth.onAuthStateChange((event, session) => {
       if (event === "INITIAL_SESSION" || event === "SIGNED_IN") {
-        window.setTimeout(() => { void claimForUser(session?.user.id, session?.user.is_anonymous); }, 0);
+        window.setTimeout(() => { void loadForUser(session?.user.id, session?.user.is_anonymous); }, 0);
       } else if (event === "SIGNED_OUT") {
         setUnreadNotifications(0);
+        setWalletCoins(0);
+        setDailyChest(null);
       }
     });
     return () => subscription.unsubscribe();
+  }, []);
+  useEffect(() => {
+    if (screen !== "home" || !dailyChest || dailyChest.claimed) return;
+    const day = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Makassar", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+    const key = `ceki-daily-chest-dismissed:${dailyChest.userId}:${day}`;
+    if (getBrowserValue(key)) return;
+    const timer = window.setTimeout(() => setDailyChestOpen(true), 2450);
+    return () => window.clearTimeout(timer);
+  }, [screen, dailyChest]);
+  useEffect(() => {
+    if (screen !== "home" || !supabase) return;
+    let alive = true;
+    void supabase.rpc("get_my_daily_challenges").then(({ data, error }) => {
+      if (!alive || error) return;
+      const rows = (data ?? []) as Array<{ completed: boolean; claimed: boolean }>;
+      setPendingDailyTasks(rows.filter((row) => !row.claimed).length);
+    });
+    return () => { alive = false; };
+  }, [screen]);
+  const closeDailyChest = useCallback(() => {
+    if (dailyChest) {
+      const day = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Makassar", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+      setBrowserValue(`ceki-daily-chest-dismissed:${dailyChest.userId}:${day}`, "true");
+    }
+    setDailyChestOpen(false);
+    setDailyChestAward(null);
+  }, [dailyChest]);
+  const claimDailyChest = useCallback(async () => {
+    if (!supabase || dailyChestBusy || dailyChest?.claimed) return;
+    setDailyChestBusy(true);
+    setDailyChestError(null);
+    const { data, error } = await supabase.rpc("claim_daily_checkin");
+    setDailyChestBusy(false);
+    if (error) { setDailyChestError(error.message); return; }
+    const result = data?.[0];
+    if (!result) return;
+    setWalletCoins(Number(result.total_points ?? 0));
+    publishWalletBalance(Number(result.total_points ?? 0));
+    setDailyChest((current) => current ? { ...current, streak: Number(result.current_streak ?? current.streak), claimed: true } : current);
+    if (result.claimed) setDailyChestAward(Number(result.points_awarded ?? 0));
+    else closeDailyChest();
+  }, [dailyChest, dailyChestBusy, closeDailyChest]);
+  const claimMatchSharePoints = useCallback(async (gameId: string) => {
+    if (!supabase) throw new Error("Saldo Koin belum tersedia.");
+    const { data, error } = await supabase.rpc("claim_match_share_points", { p_game_id: gameId });
+    if (error) throw new Error(error.message);
+    const row = data?.[0];
+    if (!row) throw new Error("Bonus Koin belum bisa diklaim.");
+    setWalletCoins(Number(row.total_points ?? 0));
+    publishWalletBalance(Number(row.total_points ?? 0));
+    return {
+      claimed: Boolean(row.claimed),
+      pointsAwarded: Number(row.points_awarded ?? 0),
+      dailyClaims: Number(row.daily_claims ?? 0),
+      dailyLimit: Number(row.daily_limit ?? 5),
+      reason: row.reason == null ? undefined : String(row.reason),
+    };
   }, []);
   const [lobbyMode, setLobbyMode] = useState<"create" | "join" | "public">("public");
   const openPublicTables = useCallback(() => {
@@ -220,6 +311,15 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
 
   const offline = useOfflineGame();
   const online = useOnlineGame();
+  useEffect(() => {
+    if (!online.rankResult?.ranked || online.rankResult.rpAfter == null) return;
+    window.dispatchEvent(new CustomEvent(AVATAR_CHANGED_EVENT, { detail: { rankRp: online.rankResult.rpAfter } }));
+    void supabase?.rpc("get_my_daily_rewards").then(({ data }) => {
+      const balance = Number(data?.[0]?.points ?? 0);
+      setWalletCoins(balance);
+      publishWalletBalance(balance);
+    });
+  }, [online.rankResult?.matchId, online.rankResult?.ranked, online.rankResult?.rpAfter]);
   const [accountLinked, setAccountLinked] = useState(false);
   useEffect(() => {
     const client = supabase;
@@ -388,17 +488,22 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
     : null;
   const navigate = (tab: NavTab) => {
     if (tab === "public") openPublicTables();
-    else setScreen(tab);
+    else { if (tab === "profile") setProfileInitialTab("history"); setScreen(tab); }
   };
   const openNotifications = () => setScreen("notifications");
   const withMobileNav = (content: ReactNode) => <div className="rd-scope">
     <RdBackdrop />
     <AdSpace placement="rail" side="left" />
-    <RdTopNav active={navActive} onNavigate={navigate} unreadCount={unreadNotifications} onOpenNotifications={openNotifications} notificationsActive={screen === "notifications"} />
+    <RdMobileTopBar onNavigate={navigate} unreadCount={unreadNotifications} onOpenNotifications={openNotifications}
+      notificationsActive={screen === "notifications"} rankRp={myAvatar.rankRp ?? null} walletCoins={walletCoins} onOpenRank={openRankProgress} />
+    <RdTopNav active={navActive} onNavigate={navigate} unreadCount={unreadNotifications} onOpenNotifications={openNotifications}
+      notificationsActive={screen === "notifications"} rankRp={myAvatar.rankRp ?? null} walletCoins={walletCoins} onOpenRank={openRankProgress} />
     <Suspense fallback={<div className="rd-loading" role="status">Memuat…</div>}>{content}</Suspense>
     <RdBottomNav active={navActive} onNavigate={navigate} />
     <Suspense fallback={null}>{incomingInviteLayer}</Suspense>
     {profileSetupLayer}{authPromptLayer}
+    {rankProgressOpen && <RankProgressModal loading={rankProgressLoading} data={rankProgress} onClose={() => setRankProgressOpen(false)} />}
+    {dailyChestOpen && dailyChest && <DailyChestModal streak={dailyChest.streak} busy={dailyChestBusy} award={dailyChestAward} error={dailyChestError} onClaim={() => void claimDailyChest()} onClose={closeDailyChest} />}
   </div>;
 
   const onShareRoom = useCallback(async (code: string, title?: string) => {
@@ -502,6 +607,7 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
             setScreen("home");
           }}
           onPlayAgain={offline.playAgain}
+          onClaimSharePoints={claimMatchSharePoints}
           onPause={offline.pause}
           onResume={offline.resume}
           error={offline.error}
@@ -549,6 +655,7 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
           })}
           rematchInvite={online.rematchInvite}
           rankResult={online.rankResult}
+          onClaimSharePoints={claimMatchSharePoints}
           onAcceptRematch={() => {
             void online.acceptRematch().then((result) => {
               if (result.ok && result.code) setRoomInUrl(result.code);
@@ -1085,7 +1192,7 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
     </Suspense>;
   }
 
-  if (screen === "profile") return withMobileNav(<ProfilePage onClose={() => setScreen("home")} onNameChange={saveName} />);
+  if (screen === "profile") return withMobileNav(<ProfilePage onClose={() => setScreen("home")} onNameChange={saveName} initialTab={profileInitialTab} />);
   if (screen === "shared-profile" && sharedProfileCode) return withMobileNav(<SharedProfilePage playerCode={sharedProfileCode} onClose={() => setScreen("home")} />);
   if (screen === "catalog") return withMobileNav(<CardCatalog onClose={() => setScreen("learn")} />);
   if (screen === "learn") return withMobileNav(<LearnPage onClose={() => setScreen("home")} onOpenTutorial={onOpenTutorial} onOpenCards={() => setScreen("catalog")} />);
@@ -1102,20 +1209,6 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
   // ── Home ──────────────────────────────────────────────────
   return withMobileNav((
     <main className="rd-page rd-home">
-      <header className="rd-brandbar">
-        <div className="rd-brand"><CekiFlower size={34} /><span><strong>Ceki</strong><small>Ceki Bali Online</small></span></div>
-        <button
-          type="button"
-          className="rd-icon-btn rd-bell"
-          onClick={openNotifications}
-          aria-label={`Notifikasi${unreadNotifications ? `, ${unreadNotifications} belum dibaca` : ""}`}
-          title="Notifikasi"
-          data-tooltip="Notifikasi"
-        >
-          <BellIcon size={25} aria-hidden="true" />
-          {unreadNotifications > 0 && <i>{unreadNotifications > 9 ? "9+" : unreadNotifications}</i>}
-        </button>
-      </header>
       <section className="rd-home-hero">
         <TempleScene />
         <div className="rd-home-fan" aria-hidden="true">
@@ -1142,6 +1235,12 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
         <button type="button" className="rd-action-card is-quiet" onClick={() => setScreen("offline-setup")}>
           <span className="rd-action-icon"><RobotIcon size={24} aria-hidden="true" /></span>
           <span className="rd-action-text"><strong>Latihan Lawan Bot</strong><small>Tanpa akun · main offline melawan 1–4 bot</small></span>
+          <CaretRightIcon size={22} aria-hidden="true" />
+        </button>
+        <button type="button" className="rd-action-card rd-daily-task-link" onClick={() => { setProfileInitialTab("rewards"); setScreen("profile"); }}>
+          <span className="rd-action-icon"><ClipboardTextIcon size={24} aria-hidden="true" /></span>
+          <span className="rd-action-text"><strong>Tugas harian</strong><small>{pendingDailyTasks ? `${pendingDailyTasks} tugas menunggu · lihat hadiah` : "Lihat progres dan hadiah hari ini"}</small></span>
+          {pendingDailyTasks > 0 && <i className="rd-task-alert" aria-label={`${pendingDailyTasks} tugas belum diklaim`} />}
           <CaretRightIcon size={22} aria-hidden="true" />
         </button>
       </div>
@@ -1232,16 +1331,137 @@ function RdBottomNav({ active, onNavigate }: { active: NavTab | null; onNavigate
   </nav>;
 }
 
-function RdTopNav({ active, onNavigate, unreadCount, onOpenNotifications, notificationsActive }: {
+function AnimatedCurrency({ value }: { value: number }) {
+  const [display, setDisplay] = useState(value);
+  const [bump, setBump] = useState(false);
+  const current = useRef(value);
+  useEffect(() => {
+    const from = current.current;
+    if (from === value) return;
+    current.current = value;
+    const started = performance.now();
+    const duration = 620;
+    if (value > from) setBump(true);
+    let frame = 0;
+    const tick = (time: number) => {
+      const t = Math.min(1, (time - started) / duration);
+      const eased = 1 - (1 - t) ** 3;
+      setDisplay(Math.round(from + (value - from) * eased));
+      if (t < 1) frame = requestAnimationFrame(tick);
+      else window.setTimeout(() => setBump(false), 260);
+    };
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  }, [value]);
+  return <span className={`rd-currency-number ${bump ? "is-bumping" : ""}`} aria-live="polite">{display.toLocaleString("id-ID")}</span>;
+}
+
+function DailyChestModal({ streak, busy, award, error, onClaim, onClose }: {
+  streak: number; busy: boolean; award: number | null; error: string | null; onClaim: () => void; onClose: () => void;
+}) {
+  return <div className="community-modal-backdrop daily-chest-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !busy) onClose(); }}>
+    <section className={`community-player-modal daily-chest-modal ${award != null ? "has-award" : ""}`} role="dialog" aria-modal="true" aria-labelledby="daily-chest-title">
+      <button className="community-modal-close" type="button" onClick={onClose} aria-label="Tutup" title="Tutup"><XIcon size={20} aria-hidden="true" /></button>
+      <span className="home-eyebrow">HADIAH HARIAN</span>
+      <h2 id="daily-chest-title">Peti kejutan hari ini</h2>
+      <p className="daily-chest-copy">Check-in setiap hari dan jaga streak-mu. Setiap hari berisi 1–10 koin acak.</p>
+      <div className={`daily-chest-art ${busy ? "is-opening" : ""} ${award != null ? "is-opened" : ""}`} aria-hidden="true">
+        <span className="daily-chest-rays" />
+        <TreasureChestIcon size={104} weight="duotone" />
+        {award != null && <strong className="daily-chest-reward">+{award}</strong>}
+      </div>
+      <div className="daily-chest-streak"><span>Streak check-in</span><strong>{streak} hari</strong><small>{streak % 7 === 6 ? "Besok streak 7 hari, bonus +10 koin!" : `Setiap 7 hari berturut-turut ada bonus +10 koin · ${7 - (streak % 7)} hari lagi`}</small></div>
+      {error && <p className="rd-error" role="alert">{error}</p>}
+      {award != null && <p className="daily-chest-success">Kamu mendapat <strong>{award} koin</strong>. Saldo di navbar sudah diperbarui.</p>}
+      <div className="community-modal-actions">
+        {award == null ? <><button type="button" className="secondary" onClick={onClose} disabled={busy}>Nanti</button><button type="button" onClick={onClaim} disabled={busy}><TreasureChestIcon size={18} aria-hidden="true" />{busy ? "Membuka peti…" : "Buka peti"}</button></> : <button type="button" onClick={onClose}>Selesai</button>}
+      </div>
+    </section>
+  </div>;
+}
+
+function RankProgressModal({ loading, data, onClose }: {
+  loading: boolean;
+  data: { season_name: string; rp: number; peak_rp: number; matches: number; wins: number; losses: number; draws: number } | null;
+  onClose: () => void;
+}) {
+  const current = rankOf(data?.rp ?? 0);
+  const next = current.nextAt == null ? null : rankOf(current.nextAt);
+  const remaining = current.nextAt == null ? 0 : Math.max(0, current.nextAt - current.rp);
+  return <div className="community-modal-backdrop rank-progress-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+    <section className="community-player-modal rank-progress-modal" role="dialog" aria-modal="true" aria-labelledby="rank-progress-title">
+      <button className="community-modal-close" type="button" onClick={onClose} aria-label="Tutup" title="Tutup"><XIcon size={20} aria-hidden="true" /></button>
+      <span className="home-eyebrow">{data?.season_name || "MUSIM INI"}</span>
+      <h2 id="rank-progress-title">Progres Poin Rank</h2>
+      {loading ? <p className="rd-hint">Memuat progres musim…</p> : data ? <>
+        <div className="rank-progress-route">
+          <div><RankBadge rp={current.rp} className="is-large" /><strong>{current.label}</strong><small>{current.rp.toLocaleString("id-ID")} RP</small></div>
+          <ArrowRightIcon size={24} weight="bold" aria-hidden="true" />
+          <div>{next ? <><RankBadge rp={current.nextAt} className="is-large" /><strong>{next.label}</strong><small>{current.nextAt?.toLocaleString("id-ID")} RP</small></> : <><RankBadge rp={current.rp} className="is-large" /><strong>Puncak musim</strong><small>Raja Ceki</small></>}</div>
+        </div>
+        <div className="rank-progress-meter-label"><span>Progress rank</span><strong>{next ? `${remaining.toLocaleString("id-ID")} RP lagi` : "Rank tertinggi"}</strong></div>
+        <div className="rank-progress-meter" role="progressbar" aria-valuenow={Math.round(current.progress * 100)} aria-valuemin={0} aria-valuemax={100}><i style={{ width: `${Math.round(current.progress * 100)}%` }} /></div>
+        <div className="rank-season-stats">
+          <div><strong>{data.matches}</strong><span>Main</span></div><div><strong>{data.wins}</strong><span>Menang</span></div>
+          <div><strong>{data.losses}</strong><span>Kalah</span></div><div><strong>{data.draws}</strong><span>Nyapih</span></div>
+          <div><strong>{data.peak_rp.toLocaleString("id-ID")}</strong><span>RP tertinggi</span></div>
+        </div>
+        <p className="rd-hint">Poin Rank diperoleh dari pertandingan online pada musim ini. RP adalah nilai peringkat dan tidak digunakan untuk belanja.</p>
+      </> : <p className="rd-hint">Progres rank musim ini hanya tersedia setelah masuk dengan akun.</p>}
+      <div className="community-modal-actions"><button type="button" onClick={onClose}>Tutup</button></div>
+    </section>
+  </div>;
+}
+
+function CurrencySummary({ rankRp, walletCoins, onOpenRank }: { rankRp: number | null; walletCoins: number; onOpenRank: () => void }) {
+  const rp = rankRp ?? 0;
+  return <div className="rd-currency-summary" role="group" aria-label="Poin pemain">
+    <button type="button" className="rd-currency-chip rd-currency-rank" onClick={onOpenRank} data-tooltip="Lihat progres rank" aria-label={`Poin Rank ${rp.toLocaleString("id-ID")}, lihat progres rank`}>
+      <RankBadge rp={rp} compact />
+      <span className="rd-currency-amount"><AnimatedCurrency value={rp} /><small>RP</small></span>
+    </button>
+    <span className="rd-currency-chip" aria-label={`Saldo Koin belanja ${walletCoins.toLocaleString("id-ID")}`}>
+      <CoinsIcon size={19} weight="duotone" aria-hidden="true" />
+      <span className="rd-currency-amount"><AnimatedCurrency value={walletCoins} /><small>Koin</small></span>
+    </span>
+  </div>;
+}
+
+function RdMobileTopBar({ onNavigate, unreadCount, onOpenNotifications, notificationsActive, rankRp, walletCoins, onOpenRank }: {
+  onNavigate: (tab: NavTab) => void;
+  unreadCount: number;
+  onOpenNotifications: () => void;
+  notificationsActive: boolean;
+  rankRp: number | null;
+  walletCoins: number;
+  onOpenRank: () => void;
+}) {
+  return <header className="rd-mobile-topbar">
+    <button type="button" className="rd-mobile-topbar-brand" onClick={() => onNavigate("home")} aria-label="Ceki Bali, beranda">
+      <img src="/ceki-logo.png" alt="" />
+    </button>
+    <CurrencySummary rankRp={rankRp} walletCoins={walletCoins} onOpenRank={onOpenRank} />
+    <button type="button" className={`rd-icon-btn rd-bell ${notificationsActive ? "is-active" : ""}`} onClick={onOpenNotifications}
+      aria-label={`Notifikasi${unreadCount ? `, ${unreadCount} belum dibaca` : ""}`} title="Notifikasi" data-tooltip="Notifikasi">
+      <BellIcon size={23} aria-hidden="true" />
+      {unreadCount > 0 && <i>{unreadCount > 9 ? "9+" : unreadCount}</i>}
+    </button>
+  </header>;
+}
+
+function RdTopNav({ active, onNavigate, unreadCount, onOpenNotifications, notificationsActive, rankRp, walletCoins, onOpenRank }: {
   active: NavTab | null;
   onNavigate: (tab: NavTab) => void;
   unreadCount: number;
   onOpenNotifications: () => void;
   notificationsActive: boolean;
+  rankRp: number | null;
+  walletCoins: number;
+  onOpenRank: () => void;
 }) {
   return <header className="rd-topnav">
     <button type="button" className="rd-topnav-brand" onClick={() => onNavigate("home")} aria-label="Ceki Bali, beranda">
-      <CekiFlower size={30} /><span>Ceki<small>Bali</small></span>
+      <img className="rd-brand-mark" src="/ceki-logo.png" alt="" />
     </button>
     <nav aria-label="Navigasi utama">
       {NAV_ITEMS.map(({ id, label, Icon }) => (
@@ -1250,6 +1470,8 @@ function RdTopNav({ active, onNavigate, unreadCount, onOpenNotifications, notifi
         </button>
       ))}
     </nav>
+    <div className="rd-topnav-tools">
+    <CurrencySummary rankRp={rankRp} walletCoins={walletCoins} onOpenRank={onOpenRank} />
     <button
       type="button"
       className={`rd-icon-btn rd-bell ${notificationsActive ? "is-active" : ""}`}
@@ -1261,6 +1483,7 @@ function RdTopNav({ active, onNavigate, unreadCount, onOpenNotifications, notifi
       <BellIcon size={23} aria-hidden="true" />
       {unreadCount > 0 && <i>{unreadCount > 9 ? "9+" : unreadCount}</i>}
     </button>
+    </div>
   </header>;
 }
 

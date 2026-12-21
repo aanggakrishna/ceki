@@ -4,7 +4,12 @@ import { buildStatusImage, downloadFile, nativeShare, socialShareLinks, type Sha
 import { copyText } from "../lib/roomLink";
 
 /** Share a status card (image + text + link) to social media. */
-export function ShareSheet({ title, status, onClose }: { title: string; status: ShareStatus; onClose: () => void }) {
+export function ShareSheet({ title, status, onClose, onClaimSharePoints }: {
+  title: string;
+  status: ShareStatus;
+  onClose: () => void;
+  onClaimSharePoints?: (gameId: string) => Promise<{ claimed: boolean; pointsAwarded: number; dailyClaims: number; dailyLimit: number; reason?: string }>;
+}) {
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState("");
   const [notice, setNotice] = useState("");
@@ -33,9 +38,23 @@ export function ShareSheet({ title, status, onClose }: { title: string; status: 
   const share = async () => {
     const outcome = await nativeShare({ title: "Ceki Bali", text: status.text, url: status.url, file });
     if (outcome === "unsupported") setNotice("Browser ini tidak punya menu bagikan. Pilih aplikasi di bawah, atau unduh gambarnya.");
-    else if (outcome === "shared") setNotice("Status dibagikan.");
+    else if (outcome === "shared") {
+      setNotice("Status dibagikan.");
+      await claimSharePoints();
+    }
   };
   const copy = async () => setNotice(await copyText(`${status.text} ${status.url}`) ? "Teks dan link disalin." : "Tidak bisa menyalin di browser ini.");
+  const claimSharePoints = async () => {
+    if (!status.game || !onClaimSharePoints) return;
+    try {
+      const result = await onClaimSharePoints(status.game.gameId);
+      if (result.claimed) setNotice(`+${result.pointsAwarded} Koin · ${result.dailyClaims}/${result.dailyLimit} bonus hari ini`);
+      else if (result.reason === "daily_limit") setNotice(`Batas bonus berbagi hari ini sudah tercapai (${result.dailyLimit}/${result.dailyLimit}).`);
+      else if (result.reason === "already_claimed") setNotice("Bonus pertandingan ini sudah kamu klaim.");
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Bonus Koin belum bisa diklaim.");
+    }
+  };
 
   return <div className="community-modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
     <section className="community-player-modal rd-share-sheet" role="dialog" aria-modal="true" aria-labelledby="share-sheet-title">
@@ -50,7 +69,8 @@ export function ShareSheet({ title, status, onClose }: { title: string; status: 
       </button>
       <div className="rd-share-apps">
         {socialShareLinks(status.text, status.url).map((link) => (
-          <a key={link.id} className={`rd-share-app is-${link.id}`} href={link.href} target="_blank" rel="noopener noreferrer">{link.label}</a>
+          <a key={link.id} className={`rd-share-app is-${link.id}`} href={link.href} target="_blank" rel="noopener noreferrer"
+            onClick={() => { void claimSharePoints(); }}>{link.label}</a>
         ))}
       </div>
       <div className="rd-share-row">

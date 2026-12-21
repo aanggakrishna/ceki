@@ -154,7 +154,7 @@ export function StorePage({ onClose }: { onClose: () => void }) {
           </div>
         </article>;
       })}</div>}
-    <p className="rd-hint">Kelangkaan mengikuti jumlah stok: makin sedikit, makin langka. Koin hanya untuk kosmetik dan tidak bisa ditukar uang, dipindahkan, atau dipakai bertaruh.</p>
+    <p className="rd-hint">Kelangkaan mengikuti jumlah stok: makin sedikit, makin langka. Semua hadiah Koin masuk ke saldo belanja ini. Koin hanya untuk kosmetik dan tidak bisa ditukar uang, dipindahkan, atau dipakai bertaruh.</p>
 
     {confirm && <div className="community-modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setConfirm(null); }}>
       <section className="community-player-modal store-confirm" role="dialog" aria-modal="true" aria-labelledby="store-confirm-title">

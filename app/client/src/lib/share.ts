@@ -28,6 +28,7 @@ export type ShareStatus = {
   };
   /** Winner's revealed hand, grouped in the order used by the result share card. */
   game?: {
+    gameId: string;
     winnerName: string;
     result: string;
     rankRp: number | null;

@@ -111,7 +111,7 @@ export function getCardDef(cardId: string): CardDef {
  * a card file; keys are image paths, not card ids.
  */
 const CARD_ART_REVISION: Record<string, number> = {
-  "/cards/honor/old_thousand.jpg": 2, // Kobar with Ceki Bali branding
+  "/cards/honor/old_thousand.jpg": 3, // Kobar with the updated Ceki Bali wordmark
 };
 
 function cardArtFile(cardId: string): string {

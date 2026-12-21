@@ -13,6 +13,8 @@ services:
       PORT: 80
       SUPABASE_URL: ${SUPABASE_URL:-}
       SUPABASE_SERVICE_ROLE_KEY: ${SUPABASE_SERVICE_ROLE_KEY:-}
+      # Local QA only. Leave unset/false in production to show Google auth only.
+      CEKI_DEV_EMAIL_AUTH: ${CEKI_DEV_EMAIL_AUTH:-false}
       CEKI_ALLOWED_ORIGINS: ${CEKI_ALLOWED_ORIGINS:-http://localhost:5173,http://localhost:80}
       CEKI_SPECTATE_DELAY_MS: ${CEKI_SPECTATE_DELAY_MS:-60000}
       # Firebase push: web config goes to the browser, the service account stays on the server.
