@@ -247,12 +247,13 @@ describe("Jembrana", () => {
     expect(completeWait(hand, c("sok_5"))).toBeNull();
   });
 
-  it("requires choosing one medua for either lima", () => {
+  it("waits on both medua of a lima", () => {
     for (const second of [mixed, trio("ban_2")]) {
       const hand = [...trio("ban_1"), ...second, ...five];
       expect(getWaits(hand).map(w => w.targets)).toEqual([["ban_4"], ["sok_4"]]);
-      expect(completeWait(hand, c("sok_4",2))).toBeNull();
+      expect(completeWait(hand, c("sok_4",2))?.wait.lima).toBe(true);
       expect(completeWait(hand, c("ban_4",2))?.wait.lima).toBe(true);
+      expect(completeWait(hand, c("tong_4",2))).toBeNull();
     }
   });
 

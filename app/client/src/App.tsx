@@ -1301,7 +1301,7 @@ const TUTORIAL_SLIDES = [
   {
     eyebrow: "SUSUN 11 KARTU",
     title: "Bentuk mecari atau nyaga",
-    body: "Mecari perlu 1 soca, 2 serigat dan sepasang kartu kembar. Nyaga perlu 2 soca, 1 serigat dan dua kartu setepi.",
+    body: "Mecari perlu 1 soca, 2 serigat dan sepasang kartu kembar. Nyaga perlu 2 atau 3 soca dan dua kartu setepi.",
     visual: "waiting",
     note: "Indikator mecari atau nyaga akan muncul saat tanganmu sudah siap.",
   },
@@ -1314,10 +1314,10 @@ const TUTORIAL_SLIDES = [
   },
   {
     eyebrow: "POLA LIMA",
-    title: "Pilih pasangan tunggu",
-    body: "Jika lima kartu setepi terdiri dari dua pasang kembar dan satu penyelah, pilih pasangan yang kamu tunggu. Tiga kartu sisanya menjadi serigat dua.",
+    title: "Dua pasangan ditunggu",
+    body: "Jika lima kartu setepi terdiri dari dua pasang kembar dan satu penyelah, kedua pasangan sama-sama ditunggu. Pasangan yang tidak lengkap ikut penyelah menjadi serigat dua.",
     visual: "discard",
-    note: "Ketuk nama pasangan untuk memindahkannya ke depan.",
+    note: "Contoh A A B B C: kartu A ketiga atau B ketiga sama-sama membuatmu menang.",
   },
   {
     eyebrow: "SAATNYA MENANG",
