@@ -14,6 +14,7 @@ import {
   recordOnlineMatch,
   ensureCurrentSeason,
   fetchSeatCosmetics,
+  invalidateSeatCosmetics,
   saveGameReplay,
   supabaseAdmin,
   verifySupabaseAccessToken,
@@ -38,6 +39,7 @@ import {
   type GameAction,
   type ReplayAction,
   type PublicRoomInfo,
+  type PublicGameState,
   type RankMatchResult,
   type RoomVisibility,
   type TableActionKind,
@@ -107,7 +109,7 @@ function addHumanToLobby(room: Room, player: { id: string; name: string }) {
   return added;
 }
 
-/** Copy each human's profile avatar, frame and Poin Rank onto their seat, then resend the table if anything changed. */
+/** Copy each human's profile cosmetics and Poin Rank onto their seat, then resend the table if anything changed. */
 async function hydrateAvatars(io: Server, room: Room): Promise<void> {
   const humans = room.state.players.filter((player) => player.kind === "human");
   const cosmetics = await fetchSeatCosmetics(humans.map((player) => player.id)).catch((error: unknown) => {
@@ -121,11 +123,17 @@ async function hydrateAvatars(io: Server, room: Room): Promise<void> {
     const seat = room.state.players.find((item) => item.id === player.id);
     if (!value || !seat) continue;
     if (seat.avatarStyle === value.avatarStyle && seat.avatarSeed === value.avatarSeed
-      && seat.frame === value.frame && seat.rankRp === value.rankRp) continue;
+      && seat.frame === value.frame && seat.rankRp === value.rankRp
+      && seat.cardBackImage === value.cardBackImage && seat.tableImage === value.tableImage
+      && seat.ownsCardBackSkin === value.ownsCardBackSkin && seat.ownsTableSkin === value.ownsTableSkin) continue;
     seat.avatarStyle = value.avatarStyle;
     seat.avatarSeed = value.avatarSeed;
     seat.frame = value.frame;
     seat.rankRp = value.rankRp;
+    seat.cardBackImage = value.cardBackImage;
+    seat.tableImage = value.tableImage;
+    seat.ownsCardBackSkin = value.ownsCardBackSkin;
+    seat.ownsTableSkin = value.ownsTableSkin;
     changed = true;
   }
   if (!changed) return;
@@ -375,7 +383,7 @@ function broadcastLobby(io: Server): void {
 }
 
 function emitRoom(io: Server, room: Room): void {
-  const publicState = toPublicState(room.state);
+  const publicState = roomPublicState(room);
   const startCountdown = room.startDeadlineAt == null
     ? null
     : Math.max(1, Math.ceil((room.startDeadlineAt - Date.now()) / 1000));
@@ -391,6 +399,23 @@ function emitRoom(io: Server, room: Room): void {
     });
     io.to(socketId).emit("room:countdown", startCountdown);
   }
+}
+
+/** Highest-ranked owner chooses each shared cosmetic. Room owner breaks a rank tie. */
+function roomPublicState(room: Room): PublicGameState {
+  const publicState = toPublicState(room.state);
+  const choose = (ownsKey: "ownsCardBackSkin" | "ownsTableSkin") => room.state.players
+    .filter((player) => player.kind === "human" && player[ownsKey])
+    .sort((a, b) => (b.rankRp ?? -1) - (a.rankRp ?? -1)
+      || Number(b.id === room.state.ownerId) - Number(a.id === room.state.ownerId)
+      || a.seat - b.seat)[0];
+  const cardBackOwner = choose("ownsCardBackSkin");
+  const tableOwner = choose("ownsTableSkin");
+  publicState.roomCosmetics = {
+    cardBack: cardBackOwner ? { image: cardBackOwner.cardBackImage ?? null, ownerName: cardBackOwner.name, ownerId: cardBackOwner.id } : null,
+    table: tableOwner ? { image: tableOwner.tableImage ?? null, ownerName: tableOwner.name, ownerId: tableOwner.id } : null,
+  };
+  return publicState;
 }
 
 function clearStartCountdown(room: Room): void {
@@ -828,7 +853,7 @@ io.on("connection", (socket) => {
     socket.join(room.code);
     if (room.state.players.length >= 5) startQuickMatch(io, room);
     queueRoomSnapshot(room);
-    ack?.({ ok: true, code: room.code, playerId, public: toPublicState(room.state), private: toPrivateView(room.state, playerId) });
+    ack?.({ ok: true, code: room.code, playerId, public: roomPublicState(room), private: toPrivateView(room.state, playerId) });
     emitRoom(io, room);
     broadcastLobby(io);
     void hydrateAvatars(io, room);
@@ -981,7 +1006,7 @@ io.on("connection", (socket) => {
         ok: true,
         code,
         playerId,
-        public: toPublicState(state),
+        public: roomPublicState(room),
         private: toPrivateView(state, playerId),
       });
       emitRoom(io, room);
@@ -1023,7 +1048,7 @@ io.on("connection", (socket) => {
           ok: true,
           code,
           playerId,
-          public: toPublicState(room.state),
+          public: roomPublicState(room),
           private: toPrivateView(room.state, playerId),
         });
         emitRoom(io, room);
@@ -1044,7 +1069,7 @@ io.on("connection", (socket) => {
         ok: true,
         code,
         playerId,
-        public: toPublicState(room.state),
+        public: roomPublicState(room),
         private: toPrivateView(room.state, playerId),
       });
       emitRoom(io, room);
@@ -1086,7 +1111,7 @@ io.on("connection", (socket) => {
         ok: true,
         code,
         playerId,
-        public: toPublicState(room.state),
+        public: roomPublicState(room),
         private: toPrivateView(room.state, playerId),
       });
       emitRoom(io, room);
@@ -1267,6 +1292,14 @@ io.on("connection", (socket) => {
     ack?.({ ok: true, cooldownUntil: room.soundCooldownUntil });
   });
 
+  socket.on("game:cosmetics-refresh", () => {
+    const room = findRoomBySocket(socket.id);
+    const userId = socket.data.userId;
+    if (!room || !userId || !room.state.players.some((player) => player.id === userId && player.kind === "human")) return;
+    invalidateSeatCosmetics(userId);
+    void hydrateAvatars(io, room);
+  });
+
   socket.on("game:player-reaction", (payload: { emoji?: string }) => {
     const room = findRoomBySocket(socket.id);
     if (!room || room.state.phase === "waiting") return;
@@ -1417,7 +1450,7 @@ io.on("connection", (socket) => {
       const privateView = toPrivateView(room.state, playerId);
       socket.emit("game:sync", {
         serverNow: Date.now(),
-        public: toPublicState(room.state),
+        public: roomPublicState(room),
         private: privateView,
         playerId,
       });

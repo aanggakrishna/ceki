@@ -27,6 +27,7 @@ export function StorePage({ onClose }: { onClose: () => void }) {
   const [categories, setCategories] = useState<Category[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
   const [active, setActive] = useState<string | null>(null);
+  const [view, setView] = useState<"shop" | "collection">("shop");
   const [coins, setCoins] = useState<number | null>(null);
   const [signedIn, setSignedIn] = useState(false);
   const [rp, setRp] = useState<number | null>(null);
@@ -64,7 +65,7 @@ export function StorePage({ onClose }: { onClose: () => void }) {
   useEffect(() => { void load(); void loadShopFrameStyles(); }, [load]);
 
   const category = categories.find((item) => item.id === active) ?? null;
-  const shown = useMemo(() => products.filter((item) => item.category_id === active), [products, active]);
+  const shown = useMemo(() => products.filter((item) => item.category_id === active && (view === "shop" || item.owned)), [products, active, view]);
 
   const buy = async (product: Product) => {
     if (!supabase) return;
@@ -75,7 +76,8 @@ export function StorePage({ onClose }: { onClose: () => void }) {
     if (error) { setNotice(error.message); return; }
     const row = (data as Array<{ balance: number }> | null)?.[0];
     if (row) setCoins(Number(row.balance));
-    setNotice(`${product.name} sudah jadi milikmu. Tekan Pakai untuk memakainya.`);
+    setNotice(`${product.name} sudah jadi milikmu. Buka Koleksi untuk memakainya.`);
+    setView("collection");
     await load();
   };
 
@@ -120,17 +122,21 @@ export function StorePage({ onClose }: { onClose: () => void }) {
       </div>
       {rp != null && <RankBadge rp={rp} className="store-balance-rank" />}
     </section>
+    <nav className="store-view-tabs" role="tablist" aria-label="Belanja atau koleksi">
+      <button type="button" role="tab" aria-selected={view === "shop"} className={view === "shop" ? "is-active" : ""} onClick={() => setView("shop")}>Belanja</button>
+      <button type="button" role="tab" aria-selected={view === "collection"} className={view === "collection" ? "is-active" : ""} onClick={() => setView("collection")}>Koleksi{products.some((product) => product.owned) ? <small>{products.filter((product) => product.owned).length}</small> : null}</button>
+    </nav>
     {!settings.store_enabled && <p className="rd-notice" role="status">Store sedang ditutup sementara.</p>}
     {notice && <p className="rd-notice" role="status">{notice}<button type="button" onClick={() => setNotice(null)} aria-label="Tutup pemberitahuan"><XIcon size={16} aria-hidden="true" /></button></p>}
 
-    {categories.length > 0 && <nav className="store-tabs" role="tablist" aria-label="Kategori store">
+    {categories.length > 0 && <nav className="store-tabs" role="tablist" aria-label={view === "collection" ? "Kategori koleksi" : "Kategori store"}>
       {categories.map((item) => <button key={item.id} type="button" role="tab" aria-selected={item.id === active}
         className={item.id === active ? "is-active" : ""} onClick={() => setActive(item.id)}>{item.name}</button>)}
     </nav>}
-    {category?.description && <p className="rd-hint">{category.description}</p>}
+    {category?.description && <p className="rd-hint">{view === "collection" ? `Item ${category.name.toLowerCase()} yang kamu miliki.` : category.description}</p>}
 
     {loading ? <div className="rd-empty-card">Memuat store…</div> : shown.length === 0
-      ? <div className="rd-empty-card"><StorefrontIcon size={28} aria-hidden="true" /><strong>Belum ada produk di kategori ini.</strong></div>
+      ? <div className="rd-empty-card"><StorefrontIcon size={28} aria-hidden="true" /><strong>{view === "collection" ? "Belum ada koleksi di kategori ini." : "Belum ada produk di kategori ini."}</strong>{view === "collection" && <><span>Lihat item di Belanja, lalu pakai skin yang sudah kamu miliki.</span><button type="button" className="rd-btn rd-btn-outline rd-btn-sm" onClick={() => setView("shop")}>Jelajahi Store</button></>}</div>
       : <div className="store-grid">{shown.map((product) => {
         const image = storeImageUrl(product.image_path);
         return <article key={product.id} className={`store-item rarity-${product.rarity} ${product.equipped ? "is-equipped" : ""}`}>

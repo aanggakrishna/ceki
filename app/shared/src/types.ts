@@ -36,6 +36,11 @@ export interface Player {
   frame?: string | null;
   /** Current season Poin Rank; null for guests and bots. */
   rankRp?: number | null;
+  /** Equipped shop card/table image paths, hydrated by the server. */
+  cardBackImage?: string | null;
+  tableImage?: string | null;
+    ownsCardBackSkin?: boolean;
+    ownsTableSkin?: boolean;
 }
 
 export type GamePhase =
@@ -89,6 +94,11 @@ export interface PublicRoomInfo {
 export interface PublicGameState {
   roomCode?: string;
   roomName?: string;
+  /** Best-ranked owner of each equipped room cosmetic. Everyone sees the same choice. */
+  roomCosmetics?: {
+    cardBack: { image: string | null; ownerName: string; ownerId: string } | null;
+    table: { image: string | null; ownerName: string; ownerId: string } | null;
+  };
   visibility: RoomVisibility;
   phase: GamePhase;
   dealStartedAt?: number;

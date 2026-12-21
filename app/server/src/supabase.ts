@@ -247,7 +247,11 @@ export async function loadRoomSnapshots(): Promise<PersistedRoom[]> {
   });
 }
 
-export type SeatCosmetics = { avatarStyle: string | null; avatarSeed: string | null; frame: string | null; rankRp: number | null };
+export type SeatCosmetics = {
+  avatarStyle: string | null; avatarSeed: string | null; frame: string | null; rankRp: number | null;
+  cardBackImage: string | null; tableImage: string | null;
+  ownsCardBackSkin: boolean; ownsTableSkin: boolean;
+};
 const seatCosmeticsCache = new Map<string, { value: SeatCosmetics; at: number }>();
 const SEAT_COSMETICS_CACHE_MS = 30_000;
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -265,18 +269,27 @@ export async function fetchSeatCosmetics(userIds: string[]): Promise<Map<string,
   if (!missing.length) return found;
   const { data, error } = await supabaseAdmin.rpc("get_seat_cosmetics", { p_user_ids: missing });
   if (error) throw new Error(`Supabase seat cosmetics read failed: ${error.message}`);
-  for (const row of (data ?? []) as Array<{ user_id: string; avatar_style: string | null; avatar_seed: string | null; frame_code: string | null; rank_rp: number | null }>) {
+  for (const row of (data ?? []) as Array<{ user_id: string; avatar_style: string | null; avatar_seed: string | null; frame_code: string | null; rank_rp: number | null; card_back_image: string | null; table_image: string | null; owns_card_back_skin: boolean; owns_table_skin: boolean }>) {
     const value = {
       avatarStyle: row.avatar_style ?? null,
       avatarSeed: row.avatar_seed ?? null,
       frame: row.frame_code ?? null,
       rankRp: row.rank_rp == null ? null : Number(row.rank_rp),
+      cardBackImage: row.card_back_image ?? null,
+      tableImage: row.table_image ?? null,
+      ownsCardBackSkin: Boolean(row.owns_card_back_skin),
+      ownsTableSkin: Boolean(row.owns_table_skin),
     };
     seatCosmeticsCache.set(row.user_id, { value, at: Date.now() });
     found.set(row.user_id, value);
   }
   while (seatCosmeticsCache.size > 2000) seatCosmeticsCache.delete(seatCosmeticsCache.keys().next().value as string);
   return found;
+}
+
+/** Force a fresh seat profile/cosmetic read after an equipped skin changes. */
+export function invalidateSeatCosmetics(userId: string): void {
+  seatCosmeticsCache.delete(userId);
 }
 
 export async function saveGameReplay(replay: {
