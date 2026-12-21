@@ -1119,9 +1119,9 @@ function AppContent({ onOpenTutorial }: { onOpenTutorial: () => void }) {
       <section className="rd-home-hero">
         <TempleScene />
         <div className="rd-home-fan" aria-hidden="true">
-          <CardView card={{ instanceId: "home-card-1", cardId: "white_flower" }} />
+          <CardView card={{ instanceId: "home-card-1", cardId: "red_flower" }} />
           <CardView card={{ instanceId: "home-card-2", cardId: "old_thousand" }} />
-          <CardView card={{ instanceId: "home-card-3", cardId: "red_flower" }} />
+          <CardView card={{ instanceId: "home-card-3", cardId: "white_flower" }} />
         </div>
       </section>
       <div className="rd-home-welcome">
