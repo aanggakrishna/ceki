@@ -640,17 +640,38 @@ export function GameTable({
     const iWon = winner?.id === playerId;
     const result = publicState.result ?? "Nyapih";
     const opponents = publicState.players.filter((p) => p.id !== playerId).map((p) => p.name);
+    const winnerMelds = winner ? publicState.revealedMelds?.[winner.id] ?? [] : [];
+    const orderedMelds = [...winnerMelds].sort((a, b) => {
+      if (a.isWinningGroup !== b.isWinningGroup) return Number(Boolean(a.isWinningGroup)) - Number(Boolean(b.isWinningGroup));
+      const order = (kind: RevealedMeld["kind"]) => kind === "soca" ? 0 : 1;
+      return order(a.kind) - order(b.kind);
+    });
     return {
       eyebrow: `${meName} · Ceki Bali`,
       headline: !winner ? "Nyapih, seri!" : iWon ? `Menang ${result}!` : `${winner.name} menang ${result}`,
       facts: [`${publicState.players.length} pemain`, ...(winner ? [`${result === "Ngandang" ? 2 : 1} poin`] : []), ...(publicState.roomCode ? [`Meja ${publicState.roomCode}`] : ["Latihan"])],
+      game: winner && orderedMelds.length ? {
+        winnerName: winner.name,
+        result,
+        rankRp: winner.rankRp ?? null,
+        matchPoints: result === "Ngandang" ? 2 : 1,
+        waitType: winnerWaitType,
+        winningCardId: publicState.winningCard?.instanceId ?? null,
+        groups: orderedMelds.map((meld) => ({
+          label: meld.isWinningGroup
+            ? `${winnerWaitType?.toUpperCase() ?? "MENANG"} · 2 KARTU + PENENTU`
+            : meld.kind === "soca" ? "SOCA" : meld.kind === "serigat-dua" ? "SERIGAT DUA" : "SERIGAT",
+          cards: meld.cards,
+          isWinningGroup: Boolean(meld.isWinningGroup),
+        })),
+      } : undefined,
       text: !winner
         ? `Seru! Pertandingan Ceki Bali-ku berakhir seri melawan ${opponents.join(", ")}. Ayo main bareng!`
         : iWon ? `Aku baru menang ${result} di Ceki Bali melawan ${opponents.join(", ")}! Berani tantang?`
         : `${winner.name} menang ${result} di meja Ceki Bali-ku. Ayo main bareng!`,
       url: SITE_URL,
     };
-  }, [winner, playerId, meName, publicState.result, publicState.players, publicState.roomCode]);
+  }, [winner, winnerWaitType, playerId, meName, publicState.result, publicState.players, publicState.roomCode, publicState.revealedMelds, publicState.winningCard]);
   async function handlePlayAgain() {
     setRematchPending(true);
     try {
